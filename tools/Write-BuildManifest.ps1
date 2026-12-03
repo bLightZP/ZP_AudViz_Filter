@@ -19,9 +19,11 @@ $sourceFiles += @(Get-ChildItem -LiteralPath (Join-Path $projectRoot 'tools') -F
 $sourceFiles += @(Get-ChildItem -LiteralPath (Join-Path $projectRoot 'third_party') -Recurse -File)
 $sourceFiles += @(Get-ChildItem -LiteralPath (Join-Path $projectRoot 'plugins/projectM') -Recurse -File)
 $sourceHashes = @($sourceFiles | Sort-Object FullName | ForEach-Object { [ordered]@{ file=$_.FullName.Substring($projectRoot.Length+1); sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() } })
+$versionEntry = @($cache | Where-Object { $_ -match '^CMAKE_PROJECT_VERSION:STATIC=(.+)$' })
+if ($versionEntry.Count -ne 1) { throw 'Missing configured project version' }
 $manifest = [ordered]@{
     stage = 'Milestone 3 projectM plugin; throughput qualification pending'
-    version = '0.2.0-effects-prototype'
+    version = $versionEntry[0].Split('=', 2)[1]
     architecture = $Architecture
     configuration = $Configuration
     addressSanitizer = [bool]$AddressSanitizer

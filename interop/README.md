@@ -2,7 +2,7 @@
 
 | Language | Files to use |
 | --- | --- |
-| C++17 or C11 | Add the repository’s `include` directory to your include path and include [ZPAudVizHost.h](../include/ZPAudVizHost.h). It exposes both COM interfaces, the configuration and selection defaults, the pin IDs and registered activation. Link `ole32.lib` and `strmiids.lib`. |
+| C++17 or C11 | Add the repository’s `include` directory to your include path and include [ZPAudVizHost.h](../include/ZPAudVizHost.h). It exposes the COM interfaces, the configuration and selection defaults, the pin IDs and registered activation. Link `ole32.lib` and `strmiids.lib`. |
 | Delphi | Use [ZPAudViz32.pas](delphi/ZPAudViz32.pas) for Win32 or [ZPAudViz64.pas](delphi/ZPAudViz64.pas) for Win64. The optional [ZPAudVizHost.pas](delphi/ZPAudVizHost.pas) selects the matching unit and supplies registered activation and UTF-16 effect-name lookup. [Delphi usage](delphi/README.md) |
 | C# and other .NET languages on Windows | Include [ZPAudViz.cs](dotnet/ZPAudViz.cs) in a C# project, or compile it into a class library and reference it from another .NET language. It uses built-in COM interop and has no package dependencies. |
 
@@ -10,8 +10,9 @@
 
 1. Initialize COM on the thread that owns the graph. Install the filter for the architecture of the **host process**. The standard class factory returns one filter instance for both audio and visualization.
 2. Create the filter, query `IZPAudVizControl`, configure the output, then add the filter to your graph. Use the host framework’s existing `IBaseFilter`, `IPin` and `IGraphBuilder` interfaces.
-3. Connect the decoded audio output to the filter’s `input` pin. Connect the filter’s `audio` output to the audio renderer and its `video` output to the video renderer. Audio samples pass through. If video setup fails, the host can restore its normal audio route.
-4. Query `IZPAudVizEffects` on the same instance to enumerate the catalog, read the current selection, or customize an effect. To show settings, query `ISpecifyPropertyPages` on that instance and pass its page IDs to `OleCreatePropertyFrame`.
+3. Query the optional viewport interface and send the initial physical picture size before video connection. Keep sending the renderer destination dimensions on layout changes, including restore, fullscreen and DPI transitions. [Viewport notification and C++ example](../docs/Contract.md#match-the-viewing-area)
+4. Connect the decoded audio output to the filter’s `input` pin. Connect the filter’s `audio` output to the audio renderer and its `video` output to the video renderer. Audio samples pass through. If video setup fails, the host can restore its normal audio route.
+5. Query `IZPAudVizEffects` on the same instance to enumerate the catalog, read the current selection, or customize an effect. To show settings, query `ISpecifyPropertyPages` on that instance and pass its page IDs to `OleCreatePropertyFrame`.
 
 The registered class is `{E8DCDF26-7B71-4275-B4C7-22848D2BEB34}`. Hosts that bundle their own DLL can load the matching binary by absolute path and use `DllGetClassObject`. Keep the DLL loaded until the graph and all outstanding references have been released and `DllCanUnloadNow` returns `S_OK`. [Activation, pin negotiation and property pages](../docs/Contract.md)
 

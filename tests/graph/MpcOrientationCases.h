@@ -85,13 +85,21 @@ bool CaptureMpcOrientation(MpcInspection* inspect, const std::filesystem::path& 
     return !ribbon || bottom[(info->biWidth - 1) * 4] > top[0] + 2;
 }
 
+enum class MpcCheck { Orientation, ProjectM, CpuSize, Viewport, ProjectMViewport, ScriptViewport };
 void MpcOrientationTest(Loaded& loaded, unsigned mode, const std::filesystem::path& evidence,
-                        bool projectM = false) {
+                        MpcCheck check = MpcCheck::Orientation) {
     Check(mode == 9 || mode == 11, "renderer mode 9 or 11");
-    if (!projectM) std::filesystem::create_directories(evidence);
+    if (check == MpcCheck::Orientation) std::filesystem::create_directories(evidence);
     MpcTestProfile profile(mode);
     OffscreenOrientationWindow window(320, 180);
-    Graph g(loaded, false, false, false, false, 320, 180);
+    const bool cpuSize = check == MpcCheck::CpuSize;
+    Graph g(loaded, false, false, false, false, cpuSize ? 1280 : 320, cpuSize ? 720 : 180);
+    const bool resize = check == MpcCheck::Viewport || check == MpcCheck::ProjectMViewport || check == MpcCheck::ScriptViewport;
+    ComPtr<IZPAudVizViewport> viewport;
+    if (resize) {
+        Hr(g.filter.As(&viewport), "viewport interface");
+        Hr(viewport->SetViewportSize(320, 180), "initial physical viewport");
+    }
     g.audio->pin.collect = false; // Collector only; the graph has no audio renderer/device.
     ComPtr<IBaseFilter> renderer;
     const GUID clsid = {0x71f080aa, 0x8661, 0x4093, {0xb1,0x5e,0x4f,0x69,0x03,0xe7,0x7d,0x0a}};
@@ -132,7 +140,98 @@ void MpcOrientationTest(Loaded& loaded, unsigned mode, const std::filesystem::pa
     std::cout << "MPC mode=" << actualMode << " version=" << version << " bits=" << sizeof(void*) * 8 << "\n";
     ComPtr<IZPAudVizEffects> effects;
     Hr(g.filter.As(&effects), "orientation effect control");
-    if (projectM) {
+    if (resize) {
+        const auto effectId = check == MpcCheck::ProjectMViewport ? 0xd04d0001u :
+                              check == MpcCheck::ScriptViewport ? 1114u : ZP_EFFECT_RIBBON;
+        if (effectId != ZP_EFFECT_RIBBON) {
+            ZPEffectSelection selection{sizeof(selection), 1, effectId, ZP_EFFECT_BALANCED, 0,
+                                        ZP_EFFECT_SEED_EXPLICIT, {}, 731, ZP_EFFECT_ANY_REVISION};
+            uint64_t serial{};
+            Hr(effects->SelectEffect(&selection, &serial), "select feedback effect before drag");
+        }
+        Hr(g.media->Run(), "start resize playback once");
+        Wait([&] { return Status(g.control.Get()).delivered >= 6; }, 8000, "playback before drag");
+        Wait([&] { return EffectStatus(effects.Get()).activeId == effectId; }, 8000, "active resize effect");
+        const auto active = effectId;
+        int tone = 0;
+        auto move = [&](int w, int h) {
+            Check(SetWindowPos(window.value, nullptr, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE), "resize offscreen owner");
+            Hr(videoWindow->SetWindowPosition(0, 0, w, h), "resize renderer child");
+            Hr(basicVideo->SetDestinationPosition(0, 0, w, h), "resize displayed picture");
+            Hr(viewport->SetViewportSize(w, h), "post physical picture size");
+        };
+        const auto before = Status(g.control.Get());
+        for (int i = 1; i <= 20; ++i) {
+            int w = 320 + 8 * i, h = 180 + 4 * i;
+            move(w, h);
+            g.SendTone(tone++);
+            const auto until = GetTickCount64() + 14;
+            Wait([&] { return GetTickCount64() >= until; }, 1000, "drag and pump");
+            Check(Status(g.control.Get()).width == 320, "no intermediate resize");
+        }
+        Check(Status(g.control.Get()).delivered > before.delivered + 2, "animation continued during drag");
+        for (auto [w, h] : {std::pair{480, 260}, std::pair{1920, 1080}, std::pair{221, 337}, std::pair{320, 180}}) {
+            move(w, h);
+            const auto until = GetTickCount64() + 5000;
+            auto matches = [&] {
+                long rw = 0, rh = 0;
+                auto st = Status(g.control.Get());
+                return st.width == unsigned(w) && st.height == unsigned(h) &&
+                       SUCCEEDED(basicVideo->GetVideoSize(&rw, &rh)) && rw == w && rh == h;
+            };
+            while (!matches() && GetTickCount64() < until) {
+                g.SendTone(tone++);
+                const auto next = GetTickCount64() + 10;
+                Wait([&] { return GetTickCount64() >= next; }, 500, "muted resize playback");
+            }
+            auto st = Status(g.control.Get());
+            if (!matches()) std::cerr << "target " << w << "x" << h << ", wire " << st.width << "x" << st.height
+                                      << ", flags " << st.flags << ", hr " << std::hex << st.lastVideoResult << "\n";
+            Check(matches(), "filter and installed renderer adopted settled size");
+            const auto frames = st.delivered;
+            Wait([&] { return Status(g.control.Get()).delivered >= frames + 5; }, 4000, "frames after live format change");
+            Check(EffectStatus(effects.Get()).activeId == active && st.state == 2 &&
+                  !(st.flags & (ZP_STATUS_RECONNECT_REQUIRED | ZP_STATUS_VIDEO_SUSPENDED)), "effect and graph stay active");
+            void* dib = nullptr;
+            unsigned bytes = 0;
+            Hr(inspection->GetBin("displayedImage", &dib, &bytes), "read resized renderer output");
+            std::unique_ptr<void, decltype(&LocalFree)> owner(dib, &LocalFree);
+            auto* pixels = static_cast<BYTE*>(dib);
+            unsigned lit = 0;
+            for (size_t i = sizeof(BITMAPINFOHEADER); pixels && i + 3 < bytes; i += 4)
+                if (std::max({pixels[i], pixels[i+1], pixels[i+2]}) > 32) ++lit;
+            Check(lit > 100, "resized display contains the visualization");
+        }
+        Check(Status(g.control.Get()).audioSamples == unsigned(tone) && GetForegroundWindow() != window.value &&
+              !IsChild(window.value, GetForegroundWindow()), "all PCM passed through, offscreen window never active");
+        std::cout << "Continuous drag, grow, portrait and restore passed; " << tone << " silent audio samples\n";
+        return;
+    }
+    if (cpuSize) {
+        ComPtr<IZPAudVizTestControl> fault;
+        Hr(g.filter.As(&fault), "MPC CPU fault interface");
+        Hr(g.media->Run(), "MPC GPU playback");
+        Wait([&] { return Status(g.control.Get()).delivered > 1; }, 6000, "MPC GPU samples");
+        Hr(fault->InjectFault(1), "MPC live switch to CPU");
+        Wait([&] {
+            const auto status = Status(g.control.Get());
+            return (status.flags & ZP_STATUS_RECONNECT_REQUIRED) || (status.renderMode == 2 && status.width == 640);
+        }, 6000, "MPC handles native CPU format");
+        if (Status(g.control.Get()).flags & ZP_STATUS_RECONNECT_REQUIRED) {
+            Hr(g.media->Stop(), "stop for MPC reconnect");
+            Hr(g.graph->Disconnect(g.videoPin.Get()), "disconnect MPC output");
+            Hr(g.graph->Disconnect(input.Get()), "disconnect MPC input");
+            Hr(g.graph->ConnectDirect(g.videoPin.Get(), input.Get(), nullptr), "negotiate native CPU with MPC");
+            Hr(g.media->Run(), "MPC native CPU playback");
+            std::cout << "MPC required video reconnection\n";
+        }
+        Wait([&] {
+            long w = 0, h = 0;
+            return Status(g.control.Get()).renderMode == 2 && SUCCEEDED(basicVideo->GetVideoSize(&w, &h)) && w == 640 && h == 360;
+        }, 6000, "MPC reports native 640x360 input");
+        return;
+    }
+    if (check == MpcCheck::ProjectM) {
         ZPEffectSelection selection{sizeof(selection), 1, 0xd04d0001u, ZP_EFFECT_BALANCED, 0,
                                     ZP_EFFECT_SEED_EXPLICIT, {}, 731, ZP_EFFECT_ANY_REVISION};
         std::uint64_t serial = 0;

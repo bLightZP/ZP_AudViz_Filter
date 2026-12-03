@@ -1,4 +1,6 @@
 #include "effects/NativeEffect.h"
+#include "scene_copy.h"
+#include "scene_vs.h"
 #include "effects/ProjectMPaths.h"
 #include "effects/RibbonEffect.h"
 #include "effects/PilotEffect.h"
@@ -45,6 +47,45 @@ HRESULT Resources::Texture(Surface& surface, unsigned width, unsigned height, DX
     if (SUCCEEDED(hr) && samples == 1)
         hr = context_.device->CreateShaderResourceView(surface.texture.Get(), nullptr, &surface.input);
     return hr;
+}
+// The first surface holds the last simulation step. Other surfaces are scratch
+// targets and the next normal frame completely overwrites them.
+HRESULT Resources::ResizeFeedback(std::initializer_list<Surface*> surfaces, OutputSize oldSize,
+                                  OutputSize size, ID3D11SamplerState* sampler) noexcept {
+    if (size.width == oldSize.width && size.height == oldSize.height) return S_OK;
+    std::array<Surface, 4> next{};
+    if (surfaces.size() == 0 || surfaces.size() > next.size()) return E_INVALIDARG;
+    auto budget = *this;
+    budget.used_ -= uint64_t(oldSize.width) * oldSize.height * 8 * surfaces.size();
+    for (size_t i = 0; i < surfaces.size(); ++i) {
+        const auto hr = budget.Texture(next[i], size.width, size.height);
+        if (FAILED(hr)) return hr;
+    }
+    Ptr<ID3D11VertexShader> vs;
+    Ptr<ID3D11PixelShader> ps;
+    auto hr = context_.device->CreateVertexShader(scene_vs, sizeof(scene_vs), nullptr, &vs);
+    if (SUCCEEDED(hr)) hr = context_.device->CreatePixelShader(scene_copy, sizeof(scene_copy), nullptr, &ps);
+    if (FAILED(hr)) return hr;
+    auto* c = context_.immediate;
+    D3D11_VIEWPORT viewport{0, 0, float(size.width), float(size.height), 0, 1};
+    c->IASetInputLayout(nullptr);
+    c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    c->RSSetState(nullptr);
+    c->RSSetViewports(1, &viewport);
+    c->VSSetShader(vs.Get(), nullptr, 0);
+    c->PSSetShader(ps.Get(), nullptr, 0);
+    c->PSSetSamplers(0, 1, &sampler);
+    c->OMSetBlendState(nullptr, nullptr, UINT32_MAX);
+    c->OMSetRenderTargets(1, next[0].output.GetAddressOf(), nullptr);
+    c->PSSetShaderResources(0, 1, (*surfaces.begin())->input.GetAddressOf());
+    c->Draw(3, 0);
+    ID3D11ShaderResourceView* empty{};
+    c->PSSetShaderResources(0, 1, &empty);
+    c->OMSetRenderTargets(0, nullptr, nullptr);
+    size_t i = 0;
+    for (auto* surface : surfaces) *surface = std::move(next[i++]);
+    used_ = budget.used_;
+    return S_OK;
 }
 HRESULT Resources::Buffer(Ptr<ID3D11Buffer>& buffer, unsigned bytes, unsigned bind,
                           unsigned stride) noexcept {

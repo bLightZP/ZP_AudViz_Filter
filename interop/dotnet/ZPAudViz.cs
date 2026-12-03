@@ -241,6 +241,12 @@ namespace ZPAudViz.Interop
         }
     }
 
+    [ComImport, Guid("52898EC9-78D7-4B5B-A444-D2FB17156F9F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IZPAudVizViewport
+    {
+        [PreserveSig] int SetViewportSize(uint width, uint height);
+    }
+
     // PreserveSig exposes pending/reconnect success codes and the buffer-sizing HRESULT.
     [ComImport, Guid("F83B27F3-3F35-4D60-860D-E5E5B2512E73"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     public interface IZPAudVizControl

@@ -6,7 +6,7 @@ ZP AudViz is a Windows DirectShow filter that turns audio into a synchronized vi
 
 ## Using the filter
 
-Run `ZPAudViz-Setup.exe` to install the filter, its property page and effects. Setup defaults to `Program Files\ZP AudViz` and registers the filter for all users. On 64-bit Windows it registers both the x86 and x64 builds. Open the filter’s **Properties** in the host to select an effect, adjust its controls or change the output size and frame rate. **Apply** saves the settings across tracks.
+Run `ZPAudViz-Setup.exe` to install the filter, its property page and effects. Setup defaults to `Program Files\ZP AudViz` and registers the filter for all users. On 64-bit Windows it registers both the x86 and x64 builds. Open the filter’s **Properties** in the host to select an effect, adjust its controls or change the resolution limit and frame rate. **Apply** saves the settings across tracks. Hosts can report the viewing area for live resizing. [Viewport notification](docs/Contract.md#match-the-viewing-area)
 
 DirectShow players include MPC-HC, MPC-BE and Zoom Player. To integrate the visualization, a host creates `CLSID_ZPAudViz` as an `IBaseFilter`, routes audio through the filter and connects its video output to a video renderer. The host controls graph construction and presentation. [Filter and pin contract](docs/Contract.md) · [Effect control API](docs/EffectControl.md) · [Delphi bindings](interop/delphi/README.md)
 
@@ -30,7 +30,7 @@ The build produces `out\x86-release\ZPAudViz.dll` and `out\x64-release\ZPAudViz.
 .\installer\Build-Installer.ps1
 ```
 
-The installer is written to `out\ZPAudViz-Setup.exe`.
+The installer is written to `out\ZPAudViz-Setup.exe`. Run `BuildInstaller.bat` to rebuild both Release architectures and place the installer in the project root.
 
 ## Licensing
 

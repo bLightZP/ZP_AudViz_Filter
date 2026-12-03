@@ -10,52 +10,26 @@ Color Clamp(Color c) noexcept {
 Color Bright(Color c) noexcept {
     return {std::max(0.0f, c.r - 0.28f), std::max(0.0f, c.g - 0.28f), std::max(0.0f, c.b - 0.28f)};
 }
-std::uint32_t PixelMix(std::uint32_t a, std::uint32_t b, unsigned w) noexcept {
-    const auto rb = ((((a & 0x00ff00ffu) * (256 - w) + (b & 0x00ff00ffu) * w) >> 8) & 0x00ff00ffu);
-    const auto g = ((((a & 0x0000ff00u) * (256 - w) + (b & 0x0000ff00u) * w) >> 8) & 0x0000ff00u);
-    return 0xff000000u | rb | g;
-}
 } // namespace
 HRESULT CpuScene::Initialize(const ZPAudVizConfiguration& c, SceneTuning tuning) noexcept {
     width_ = height_ = 0;
     if (!c.width || !c.height || c.width > 16384 || c.height > 16384 || !c.viewportWidth || !c.viewportHeight)
         return E_INVALIDARG;
     try {
-        width_ = c.width;
-        height_ = c.height;
+        const auto output = CpuOutputSize(c.width, c.height, c.viewportWidth, c.viewportHeight);
+        width_ = output.width;
+        height_ = output.height;
         seed_ = c.seed;
         tuning_ = tuning;
-        const auto maxW = std::min(c.viewportWidth, width_ < height_ ? 360u : 640u);
-        const auto maxH = std::min(c.viewportHeight, width_ < height_ ? 640u : 360u);
-        const auto scale =
-            std::min({1.0, static_cast<double>(maxW) / width_, static_cast<double>(maxH) / height_});
-        smallWidth_ = std::max(1u, static_cast<unsigned>(width_ * scale));
-        smallHeight_ = std::max(1u, static_cast<unsigned>(height_ * scale));
-        const auto size = static_cast<std::size_t>(smallWidth_) * smallHeight_;
+        const auto size = static_cast<std::size_t>(width_) * height_;
         for (auto& f : flow_)
             f.assign(size, {});
         emission_.resize(size);
         bloomX_.resize(size);
         bloomY_.resize(size);
-        pixels_.resize(size);
-        columns_.resize(smallWidth_);
-        xValues_.resize(smallWidth_);
-        yValues_.resize(smallHeight_);
-        row0_.resize(width_);
-        row1_.resize(width_);
-        xMap_.resize(width_);
-        yMap_.resize(height_);
-        const auto map = [](unsigned value, unsigned output, unsigned input) {
-            const auto point = (value + 0.5) * input / output - 0.5;
-            const auto first = static_cast<int>(std::floor(point));
-            return Interpolation{static_cast<unsigned>(std::clamp(first, 0, static_cast<int>(input) - 1)),
-                                 static_cast<unsigned>(std::clamp(first + 1, 0, static_cast<int>(input) - 1)),
-                                 static_cast<unsigned>(std::clamp((point - first) * 256, 0.0, 255.0))};
-        };
-        for (unsigned x = 0; x < width_; ++x)
-            xMap_[x] = map(x, width_, smallWidth_);
-        for (unsigned y = 0; y < height_; ++y)
-            yMap_[y] = map(y, height_, smallHeight_);
+        columns_.resize(width_);
+        xValues_.resize(width_);
+        yValues_.resize(height_);
         for (unsigned i = 0; i < tone_.size(); ++i)
             tone_[i] = static_cast<BYTE>(
                 std::pow(static_cast<double>(i) / (tone_.size() - 1), 1.0 / 2.2) * 255 + 0.5);
@@ -67,25 +41,36 @@ HRESULT CpuScene::Initialize(const ZPAudVizConfiguration& c, SceneTuning tuning)
         return E_OUTOFMEMORY;
     }
 }
-Color CpuScene::Sample(const std::vector<Color>& pixels, float u, float v) const noexcept {
-    const auto x = u * smallWidth_ - 0.5f, y = v * smallHeight_ - 0.5f;
-    const auto ix = static_cast<int>(std::floor(x)), iy = static_cast<int>(std::floor(y));
-    const auto x0 = static_cast<unsigned>(std::clamp(ix, 0, static_cast<int>(smallWidth_) - 1));
-    const auto x1 = static_cast<unsigned>(std::clamp(ix + 1, 0, static_cast<int>(smallWidth_) - 1));
-    const auto y0 = static_cast<unsigned>(std::clamp(iy, 0, static_cast<int>(smallHeight_) - 1));
-    const auto y1 = static_cast<unsigned>(std::clamp(iy + 1, 0, static_cast<int>(smallHeight_) - 1));
-    const auto a = pixels[static_cast<std::size_t>(y0) * smallWidth_ + x0] * (1 - (x - ix)) +
-                   pixels[static_cast<std::size_t>(y0) * smallWidth_ + x1] * (x - ix);
-    const auto b = pixels[static_cast<std::size_t>(y1) * smallWidth_ + x0] * (1 - (x - ix)) +
-                   pixels[static_cast<std::size_t>(y1) * smallWidth_ + x1] * (x - ix);
-    return a * (1 - (y - iy)) + b * (y - iy);
+HRESULT CpuScene::Resize(const ZPAudVizConfiguration& config) noexcept {
+    const auto size = CpuOutputSize(config.width, config.height, config.viewportWidth, config.viewportHeight);
+    if (size.width == width_ && size.height == height_) return S_OK;
+    CpuScene next;
+    auto hr = next.Initialize(config, tuning_);
+    if (FAILED(hr)) return hr;
+    for (unsigned y = 0; y < next.height_; ++y)
+        for (unsigned x = 0; x < next.width_; ++x)
+            next.flow_[0][size_t(y) * next.width_ + x] =
+                Sample(flow_[current_], (x + 0.5f) / next.width_, (y + 0.5f) / next.height_);
+    next.music_ = music_;
+    next.seed_ = seed_;
+    next.generation_ = generation_;
+    next.previousTime_ = previousTime_;
+    next.initializedFrame_ = initializedFrame_;
+    *this = std::move(next);
+    return S_OK;
 }
-void CpuScene::Expand(unsigned sourceY, std::vector<std::uint32_t>& row) noexcept {
-    const auto offset = static_cast<std::size_t>(sourceY) * smallWidth_;
-    for (unsigned x = 0; x < width_; ++x) {
-        const auto& map = xMap_[x];
-        row[x] = PixelMix(pixels_[offset + map.first], pixels_[offset + map.second], map.weight);
-    }
+Color CpuScene::Sample(const std::vector<Color>& pixels, float u, float v) const noexcept {
+    const auto x = u * width_ - 0.5f, y = v * height_ - 0.5f;
+    const auto ix = static_cast<int>(std::floor(x)), iy = static_cast<int>(std::floor(y));
+    const auto x0 = static_cast<unsigned>(std::clamp(ix, 0, static_cast<int>(width_) - 1));
+    const auto x1 = static_cast<unsigned>(std::clamp(ix + 1, 0, static_cast<int>(width_) - 1));
+    const auto y0 = static_cast<unsigned>(std::clamp(iy, 0, static_cast<int>(height_) - 1));
+    const auto y1 = static_cast<unsigned>(std::clamp(iy + 1, 0, static_cast<int>(height_) - 1));
+    const auto a = pixels[static_cast<std::size_t>(y0) * width_ + x0] * (1 - (x - ix)) +
+                   pixels[static_cast<std::size_t>(y0) * width_ + x1] * (x - ix);
+    const auto b = pixels[static_cast<std::size_t>(y1) * width_ + x0] * (1 - (x - ix)) +
+                   pixels[static_cast<std::size_t>(y1) * width_ + x1] * (x - ix);
+    return a * (1 - (y - iy)) + b * (y - iy);
 }
 void CpuScene::Render(std::int64_t time, BYTE* destination, unsigned stride, bool bottomUp,
                       const analysis::Features& features, std::uint64_t generation) noexcept {
@@ -98,25 +83,25 @@ void CpuScene::Render(std::int64_t time, BYTE* destination, unsigned stride, boo
             std::fill(f.begin(), f.end(), Color{});
     const auto dt = static_cast<float>(reset ? 1.0 / 15 : elapsed);
     const auto frame =
-        MakeSceneFrame(width_, height_, smallWidth_, smallHeight_, time, dt, seed_, features, tuning_, music_, reset);
-    for (unsigned x = 0; x < smallWidth_; ++x) {
-        const auto u = (x + 0.5f) / smallWidth_, p = u * 2 - 1, world = p * frame.geometry[0];
+        MakeSceneFrame(width_, height_, width_, height_, time, dt, seed_, features, tuning_, music_, reset);
+    for (unsigned x = 0; x < width_; ++x) {
+        const auto u = (x + 0.5f) / width_, p = u * 2 - 1, world = p * frame.geometry[0];
         columns_[x] = SceneColumn(u, frame);
         xValues_[x] = {std::sin(p * 5 - frame.phase[1]), std::cos(p * 4 + frame.phase[1]),
                        std::sin(world * 1.1f + frame.motion[0]), std::cos(world * 1.1f + frame.motion[0])};
     }
-    for (unsigned y = 0; y < smallHeight_; ++y) {
-        const auto p = (y + 0.5f) / smallHeight_ * 2 - 1;
+    for (unsigned y = 0; y < height_; ++y) {
+        const auto p = (y + 0.5f) / height_ * 2 - 1;
         yValues_[y] = {std::sin(p * 4 + frame.phase[0]), std::cos(p * 5 + frame.phase[0]), std::cos(p * 0.8f),
                        std::sin(p * 0.8f)};
     }
     const auto decay = std::exp(-frame.geometry[1] * 0.85f),
                speed = frame.geometry[1] * (.042f + .13f * frame.articulation[0]);
     const auto next = 1 - current_;
-    for (unsigned y = 0; y < smallHeight_; ++y)
-        for (unsigned x = 0; x < smallWidth_; ++x) {
-            const auto u = (x + 0.5f) / smallWidth_, v = (y + 0.5f) / smallHeight_;
-            const auto index = static_cast<std::size_t>(y) * smallWidth_ + x;
+    for (unsigned y = 0; y < height_; ++y)
+        for (unsigned x = 0; x < width_; ++x) {
+            const auto u = (x + 0.5f) / width_, v = (y + 0.5f) / height_;
+            const auto index = static_cast<std::size_t>(y) * width_ + x;
             const auto light = RibbonLight(columns_[x], v, frame);
             emission_[index] = light;
             const auto dx =
@@ -128,33 +113,34 @@ void CpuScene::Render(std::int64_t time, BYTE* destination, unsigned stride, boo
                                        light * ((1 - decay) * 0.85f));
         }
     const float weights[5] = {0.05f, 0.24f, 0.42f, 0.24f, 0.05f};
-    for (unsigned y = 0; y < smallHeight_; ++y)
-        for (unsigned x = 0; x < smallWidth_; ++x) {
+    for (unsigned y = 0; y < height_; ++y)
+        for (unsigned x = 0; x < width_; ++x) {
             Color sum;
             for (int k = -2; k <= 2; ++k) {
                 const auto sx = static_cast<unsigned>(
-                    std::clamp(static_cast<int>(x) + k, 0, static_cast<int>(smallWidth_) - 1));
+                    std::clamp(static_cast<int>(x) + k, 0, static_cast<int>(width_) - 1));
                 sum = sum +
-                      Bright(flow_[next][static_cast<std::size_t>(y) * smallWidth_ + sx]) * weights[k + 2];
+                      Bright(flow_[next][static_cast<std::size_t>(y) * width_ + sx]) * weights[k + 2];
             }
-            bloomX_[static_cast<std::size_t>(y) * smallWidth_ + x] = sum;
+            bloomX_[static_cast<std::size_t>(y) * width_ + x] = sum;
         }
     const auto encode = [&](float value) {
         const auto mapped = std::max(0.0f, value) / (1 + std::max(0.0f, value));
         return static_cast<std::uint32_t>(
             tone_[std::min(16383u, static_cast<unsigned>(mapped * 16383 + 0.5f))]);
     };
-    for (unsigned y = 0; y < smallHeight_; ++y)
-        for (unsigned x = 0; x < smallWidth_; ++x) {
+    for (unsigned y = 0; y < height_; ++y) {
+        auto* row = destination + static_cast<std::size_t>(bottomUp ? height_ - 1 - y : y) * stride;
+        for (unsigned x = 0; x < width_; ++x) {
             Color sum;
             for (int k = -2; k <= 2; ++k) {
                 const auto sy = static_cast<unsigned>(
-                    std::clamp(static_cast<int>(y) + k, 0, static_cast<int>(smallHeight_) - 1));
-                sum = sum + bloomX_[static_cast<std::size_t>(sy) * smallWidth_ + x] * weights[k + 2];
+                    std::clamp(static_cast<int>(y) + k, 0, static_cast<int>(height_) - 1));
+                sum = sum + bloomX_[static_cast<std::size_t>(sy) * width_ + x] * weights[k + 2];
             }
-            const auto index = static_cast<std::size_t>(y) * smallWidth_ + x;
+            const auto index = static_cast<std::size_t>(y) * width_ + x;
             bloomY_[index] = sum;
-            const auto u = (x + 0.5f) / smallWidth_, v = (y + 0.5f) / smallHeight_,
+            const auto u = (x + 0.5f) / width_, v = (y + 0.5f) / height_,
                        px = (u * 2 - 1) * frame.geometry[0], py = v * 2 - 1;
             const auto gradient = u * 0.3f + v * 0.7f;
             auto background =
@@ -168,25 +154,12 @@ void CpuScene::Render(std::int64_t time, BYTE* destination, unsigned stride, boo
             const float falloff = corner*corner * (3-2*corner);
             const auto radiance = background +
                 (emission_[index] * .78f + flow_[next][index] * .95f + sum * .60f) * falloff;
-            pixels_[index] =
-                0xff000000u | (encode(radiance.r) << 16) | (encode(radiance.g) << 8) | encode(radiance.b);
-        }
-    unsigned cached0 = UINT32_MAX, cached1 = UINT32_MAX;
-    for (unsigned y = 0; y < height_; ++y) {
-        const auto& map = yMap_[y];
-        if (cached0 != map.first || cached1 != map.second) {
-            Expand(map.first, row0_);
-            Expand(map.second, row1_);
-            cached0 = map.first;
-            cached1 = map.second;
-        }
-        auto* target = destination + static_cast<std::size_t>(bottomUp ? height_ - 1 - y : y) * stride;
-        for (unsigned x = 0; x < width_; ++x) {
-            const auto pixel = PixelMix(row0_[x], row1_[x], map.weight);
-            std::memcpy(target + x * 4, &pixel, 4);
+            const std::uint32_t pixel = 0xff000000u | (encode(radiance.r) << 16) |
+                                        (encode(radiance.g) << 8) | encode(radiance.b);
+            std::memcpy(row + x * 4, &pixel, sizeof(pixel));
         }
         if (stride > width_ * 4)
-            std::memset(target + width_ * 4, 0, stride - width_ * 4);
+            std::memset(row + width_ * 4, 0, stride - width_ * 4);
     }
     current_ = next;
     previousTime_ = time;

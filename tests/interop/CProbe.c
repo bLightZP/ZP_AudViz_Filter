@@ -4,6 +4,7 @@
 static HRESULT InspectFilter(IBaseFilter* filter) {
     IZPAudVizControl* control = NULL;
     IZPAudVizEffects* effects = NULL;
+    IZPAudVizViewport* viewport = NULL;
     IPin* pin = NULL;
     const WCHAR* ids[] = {ZP_PIN_ID_INPUT, ZP_PIN_ID_AUDIO, ZP_PIN_ID_VIDEO};
     ZPAudVizCapabilities caps = {sizeof(caps), ZP_ABI_VERSION};
@@ -18,6 +19,10 @@ static HRESULT InspectFilter(IBaseFilter* filter) {
     if (FAILED(hr)) goto done;
     hr = control->lpVtbl->SetConfiguration(control, &config);
     if (FAILED(hr)) goto done;
+    hr = filter->lpVtbl->QueryInterface(filter, &IID_IZPAudVizViewport, (void**)&viewport);
+    if (FAILED(hr)) goto done;
+    hr = viewport->lpVtbl->SetViewportSize(viewport, 321, 179);
+    if (FAILED(hr)) goto done;
     hr = filter->lpVtbl->QueryInterface(filter, &IID_IZPAudVizEffects, (void**)&effects);
     if (FAILED(hr)) goto done;
     hr = effects->lpVtbl->GetCatalog(effects, &catalog);
@@ -31,6 +36,7 @@ static HRESULT InspectFilter(IBaseFilter* filter) {
         pin->lpVtbl->Release(pin);
     }
 done:
+    if (viewport) viewport->lpVtbl->Release(viewport);
     if (effects) effects->lpVtbl->Release(effects);
     if (control) control->lpVtbl->Release(control);
     return hr;

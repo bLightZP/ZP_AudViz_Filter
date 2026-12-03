@@ -86,11 +86,18 @@ bool VideoLayout(const AM_MEDIA_TYPE& type, const ZPAudVizConfiguration& c, std:
     bottomUp = bitmap->biHeight > 0;
     return !bitmap->biSizeImage || bitmap->biSizeImage >= bytes;
 }
+ZPAudVizConfiguration CpuConfiguration(ZPAudVizConfiguration config) noexcept {
+    const auto size = CpuOutputSize(config.width, config.height, config.viewportWidth, config.viewportHeight);
+    config.width = size.width;
+    config.height = size.height;
+    return config;
+}
 HRESULT SetBuffers(IMemAllocator* allocator, ALLOCATOR_PROPERTIES desired, bool video = false) noexcept {
     if (!AllocatorFits(desired, video))
         return E_OUTOFMEMORY;
     ALLOCATOR_PROPERTIES actual{};
-    auto hr = allocator->SetProperties(&desired, &actual);
+    auto request = desired;
+    auto hr = allocator->SetProperties(&request, &actual);
     if (FAILED(hr))
         return hr;
     if (!AllocatorFits(actual, video))
@@ -334,10 +341,7 @@ STDMETHODIMP AudioOutput::Connect(IPin* pin, const AM_MEDIA_TYPE* type) {
     return CBaseOutputPin::Connect(pin, type);
 }
 STDMETHODIMP VideoOutput::Connect(IPin* pin, const AM_MEDIA_TYPE* type) {
-    if (owner_->Reentrant())
-        return VFW_E_WRONG_STATE;
-    std::lock_guard<std::recursive_mutex> guard(owner_->controlMutex);
-    return CBaseOutputPin::Connect(pin, type);
+    return owner_->ConnectVideo(pin, type);
 }
 STDMETHODIMP AudioInput::Disconnect() {
     return owner_->DisconnectPin(0);
@@ -361,14 +365,14 @@ HRESULT AudioOutput::CompleteConnect(IPin* pin) {
     return hr;
 }
 
-HRESULT VideoOutput::GetMediaType(int index, CMediaType* type) {
+static HRESULT MakeVideoType(int index, CMediaType* type, const ZPAudVizConfiguration& c,
+                             unsigned aspectWidth, unsigned aspectHeight) {
     if (!type)
         return E_POINTER;
     if (index < 0)
         return E_INVALIDARG;
     if (index > 3)
         return VFW_S_NO_MORE_ITEMS;
-    const auto c = owner_->ConfigurationSnapshot();
     type->InitMediaType();
     type->SetType(&MEDIATYPE_Video);
     type->SetSubtype(&MEDIASUBTYPE_RGB32);
@@ -383,8 +387,8 @@ HRESULT VideoOutput::GetMediaType(int index, CMediaType* type) {
             return E_OUTOFMEMORY;
         ZeroMemory(info, sizeof(*info));
         info->AvgTimePerFrame = duration;
-        info->dwPictAspectRatioX = c.width;
-        info->dwPictAspectRatioY = c.height;
+        info->dwPictAspectRatioX = aspectWidth;
+        info->dwPictAspectRatioY = aspectHeight;
         SetRect(&info->rcSource, 0, 0, c.width, c.height);
         info->rcTarget = info->rcSource;
         info->dwInterlaceFlags = 0;
@@ -409,24 +413,51 @@ HRESULT VideoOutput::GetMediaType(int index, CMediaType* type) {
     bitmap->biSizeImage = c.width * c.height * 4;
     return S_OK;
 }
+HRESULT VideoOutput::GetMediaType(int index, CMediaType* type) {
+    const auto full = owner_->ConfigurationSnapshot();
+    const auto output = owner_->PreferCpuSize() ? CpuConfiguration(full) : full;
+    return MakeVideoType(index, type, output, full.width, full.height);
+}
 HRESULT VideoOutput::CheckMediaType(const CMediaType* type) {
     if (!type)
         return E_POINTER;
     std::uint32_t stride = 0, bytes = 0;
     bool bottomUp = false;
-    return VideoLayout(*type, owner_->ConfigurationSnapshot(), stride, bottomUp, bytes)
+    const auto full = owner_->ConfigurationSnapshot();
+    {
+        CAutoLock guard(m_pLock);
+        if (sizeProposal_.size && VideoLayout(*type, sizeProposal_, stride, bottomUp, bytes)) return S_OK;
+    }
+    return VideoLayout(*type, owner_->PreferCpuSize() ? CpuConfiguration(full) : full, stride, bottomUp, bytes)
                ? S_OK
                : VFW_E_TYPE_NOT_ACCEPTED;
+}
+void VideoOutput::SetSizeProposal(const ZPAudVizConfiguration* proposal) noexcept {
+    CAutoLock guard(m_pLock);
+    sizeProposal_ = proposal ? *proposal : ZPAudVizConfiguration{};
 }
 HRESULT VideoOutput::DecideBufferSize(IMemAllocator* allocator, ALLOCATOR_PROPERTIES* props) {
     std::uint32_t stride = 0, bytes = 0;
     bool bottomUp = false;
-    if (!VideoLayout(m_mt, owner_->ConfigurationSnapshot(), stride, bottomUp, bytes))
+    const auto full = owner_->ConfigurationSnapshot();
+    if (!VideoLayout(m_mt, owner_->PreferCpuSize() ? CpuConfiguration(full) : full, stride, bottomUp, bytes))
         return VFW_E_TYPE_NOT_ACCEPTED;
     props->cbBuffer = std::max(props->cbBuffer, static_cast<LONG>(bytes));
     props->cBuffers = std::max(props->cBuffers, 4L);
     props->cbAlign = std::max(props->cbAlign, 1L);
     props->cbPrefix = std::max(props->cbPrefix, 0L);
+    if (owner_->TracksViewport()) {
+        // A committed allocator cannot grow during playback. Reserve growth space once,
+        // with a smaller retry for renderers imposing tighter allocation requirements.
+        auto room = *props;
+        const LONG maximum = owner_->PreferCpuSize() ? 640 * 360 * 4 : 3840 * 2160 * 4;
+        room.cbBuffer = std::max(room.cbBuffer, maximum);
+        auto hr = SetBuffers(allocator, room, true);
+        // Some renderer allocators substitute their initial surface size on the
+        // first SetProperties call. They can honor the reservation before Commit.
+        if (hr == VFW_E_BADALIGN) hr = SetBuffers(allocator, room, true);
+        if (SUCCEEDED(hr)) return S_OK;
+    }
     return SetBuffers(allocator, *props, true);
 }
 HRESULT VideoOutput::CompleteConnect(IPin* pin) {
@@ -436,10 +467,15 @@ HRESULT VideoOutput::CompleteConnect(IPin* pin) {
         owner_->VideoConnected();
     return hr;
 }
-HRESULT VideoOutput::RememberMediaType(const CMediaType& type) noexcept {
+HRESULT VideoOutput::RememberMediaType(const CMediaType& type, const ZPAudVizConfiguration* acceptedSize) noexcept {
     // Allocator-attached formats are the current connection layout, including
     // RGB row direction and padding. They must survive render-worker restarts.
     CAutoLock guard(m_pLock);
+    // An older queued frame must not undo a newer renderer-provided pitch or orientation.
+    unsigned stride, bytes;
+    bool bottomUp;
+    if (acceptedSize && VideoLayout(m_mt, *acceptedSize, stride, bottomUp, bytes))
+        return S_OK;
     if (m_mt == type)
         return S_OK;
     const auto hr = SetMediaType(&type);
@@ -449,26 +485,30 @@ HRESULT VideoOutput::RememberMediaType(const CMediaType& type) noexcept {
 }
 namespace {
 constexpr wchar_t outputKey[] = L"Software\\Inmatrix\\ZPAudViz";
-constexpr wchar_t outputValue[] = L"OutputDefaultsV1";
+constexpr wchar_t outputValue[] = L"OutputDefaultsV2";
 struct OutputDefaults {
-    DWORD width, height, fpsNumerator, fpsDenominator, resolutionLimit;
+    DWORD fpsNumerator, fpsDenominator, resolutionLimit;
 };
-constexpr auto outputFields = std::array{&ZPAudVizConfiguration::width, &ZPAudVizConfiguration::height,
-    &ZPAudVizConfiguration::fpsNumerator, &ZPAudVizConfiguration::fpsDenominator, &ZPAudVizConfiguration::resolutionLimit};
+constexpr auto outputFields = std::array{&ZPAudVizConfiguration::fpsNumerator,
+    &ZPAudVizConfiguration::fpsDenominator, &ZPAudVizConfiguration::resolutionLimit};
 bool ReadOutputDefaults(ZPAudVizConfiguration& value) noexcept {
     OutputDefaults saved{};
     DWORD size = sizeof(saved);
     if (RegGetValueW(HKEY_CURRENT_USER, outputKey, outputValue, RRF_RT_REG_BINARY, nullptr, &saved, &size) !=
-            ERROR_SUCCESS || size != sizeof(saved)) return false;
-    value.width = saved.width;
-    value.height = saved.height;
+            ERROR_SUCCESS || size != sizeof(saved)) {
+        struct { DWORD width, height; OutputDefaults output; } legacy{};
+        size = sizeof(legacy);
+        if (RegGetValueW(HKEY_CURRENT_USER, outputKey, L"OutputDefaultsV1", RRF_RT_REG_BINARY, nullptr, &legacy,
+                         &size) != ERROR_SUCCESS || size != sizeof(legacy)) return false;
+        saved = legacy.output;
+    }
     value.fpsNumerator = saved.fpsNumerator;
     value.fpsDenominator = saved.fpsDenominator;
     value.resolutionLimit = saved.resolutionLimit;
     return true;
 }
 LSTATUS WriteOutputDefaults(const ZPAudVizConfiguration& v) noexcept {
-    const OutputDefaults saved{v.width, v.height, v.fpsNumerator, v.fpsDenominator, v.resolutionLimit};
+    const OutputDefaults saved{v.fpsNumerator, v.fpsDenominator, v.resolutionLimit};
     return RegSetKeyValueW(HKEY_CURRENT_USER, outputKey, outputValue, REG_BINARY, &saved, sizeof(saved));
 }
 }
@@ -520,6 +560,8 @@ CBasePin* Filter::GetPin(int index) {
 STDMETHODIMP Filter::NonDelegatingQueryInterface(REFIID iid, void** result) {
     if (!result)
         return E_POINTER;
+    if (iid == IID_IZPAudVizViewport)
+        return GetInterface(static_cast<IZPAudVizViewport*>(this), result);
     if (iid == IID_IZPAudVizControl)
         return GetInterface(static_cast<IZPAudVizControl*>(this), result);
     if (iid == IID_ISpecifyPropertyPages || iid == __uuidof(ISpecifyPropertyPages2))
@@ -580,16 +622,60 @@ STDMETHODIMP Filter::SetConfiguration(const ZPAudVizConfiguration* value) {
     }
     return ConfigureOutput(candidate);
 }
+void Filter::ApplyViewport(ZPAudVizConfiguration& c) const noexcept {
+    c.viewportWidth = viewportWidth_;
+    c.viewportHeight = viewportHeight_;
+    c.resolutionLimit = viewportLimit_;
+    const auto size = FitOutput(viewportWidth_, viewportHeight_, viewportLimit_);
+    c.width = size.width;
+    c.height = size.height;
+}
+STDMETHODIMP Filter::SetViewportSize(uint32_t width, uint32_t height) {
+    if (Reentrant()) return VFW_E_WRONG_STATE;
+    std::lock_guard<std::recursive_mutex> control(controlMutex);
+    CAutoLock guard(&lock_);
+    if (!width || !height) {
+        viewportDue_ = UINT64_MAX; // Keep the last visible frame size while minimized.
+        return S_OK;
+    }
+    if (viewportMode_ && width == viewportWidth_ && height == viewportHeight_ && viewportDue_ != UINT64_MAX)
+        return S_OK;
+    viewportWidth_ = width;
+    viewportHeight_ = height;
+    viewportMode_ = true;
+    viewportDue_ = GetTickCount64() + 250;
+    ++viewportRevision_;
+    if (!video.IsConnected()) {
+        ApplyViewport(configuration);
+        resolutionCapped_ = configuration.width != width || configuration.height != height;
+    }
+    queueChanged_.notify_all();
+    return S_OK;
+}
 HRESULT Filter::ConfigureOutput(ZPAudVizConfiguration candidate) {
+    CAutoLock guard(&lock_);
     if (!candidate.resolutionLimit)
         candidate.resolutionLimit = ZP_RESOLUTION_1440P;
     requestedConfiguration_ = candidate; // Preserve physical dimensions even when capped.
+    viewportLimit_ = candidate.resolutionLimit;
+    if (viewportMode_) {
+        candidate.width = candidate.viewportWidth = viewportWidth_;
+        candidate.height = candidate.viewportHeight = viewportHeight_;
+    }
     const auto effective = FitOutput(candidate.width, candidate.height, candidate.resolutionLimit);
     const bool capped = effective.width != candidate.width || effective.height != candidate.height;
     candidate.width = effective.width;
     candidate.height = effective.height;
-    CAutoLock guard(&lock_);
     if (video.IsConnected()) {
+        if (viewportMode_ && candidate.seed == configuration.seed &&
+            candidate.fpsNumerator == configuration.fpsNumerator && candidate.fpsDenominator == configuration.fpsDenominator) {
+            pendingConfigurationValid_ = false;
+            reconnectRequired_ = suspended_.load();
+            if (viewportDue_ != UINT64_MAX) viewportDue_ = GetTickCount64() + 250;
+            ++viewportRevision_;
+            queueChanged_.notify_all();
+            return S_OK;
+        }
         // Retain the current valid connection until the host reconnects video.
         pendingConfiguration_ = candidate;
         pendingCapped_ = capped;
@@ -658,6 +744,7 @@ STDMETHODIMP Filter::GetStatus(ZPAudVizStatus* value) {
         std::lock_guard<std::mutex> audioGuard(audioMutex_);
         analyzer = analyzer_;
     }
+    const auto wire = connectedCpuSize_ ? CpuConfiguration(configuration) : configuration;
     *value = {sizeof(*value),
               ZP_ABI_VERSION,
               state.load(),
@@ -669,8 +756,8 @@ STDMETHODIMP Filter::GetStatus(ZPAudVizStatus* value) {
                   (suspended_ ? ZP_STATUS_VIDEO_SUSPENDED : 0) | (degraded_ ? ZP_STATUS_DEGRADED : 0) |
                   (FAILED(audioResult_.load()) ? ZP_STATUS_AUDIO_FAULT : 0) |
                   (timingEstimated_ ? ZP_STATUS_ESTIMATED_TIMING : 0),
-              configuration.width,
-              configuration.height,
+              wire.width,
+              wire.height,
               configuration.fpsNumerator,
               configuration.fpsDenominator *
                   (renderMode_ == 2
@@ -756,6 +843,10 @@ void Filter::ApplyPending() noexcept {
         resolutionCapped_ = pendingCapped_;
         pendingConfigurationValid_ = false;
     }
+    if (viewportMode_) {
+        ApplyViewport(configuration);
+        resolutionCapped_ = configuration.width != viewportWidth_ || configuration.height != viewportHeight_;
+    }
     reconnectRequired_ = false;
 }
 bool Filter::Reentrant() const noexcept {
@@ -825,6 +916,11 @@ HRESULT Filter::DisconnectPin(unsigned pin) noexcept {
     if (pin == 2) {
         StopWorkers();
         auto hr = video.Detach();
+        preparedGpu_.reset();
+        preparedGpuResult_ = S_FALSE;
+        // Preserve a declined CPU format across the requested video-only reconnect.
+        if (!suspended_ || !reconnectRequired_) preferCpuSize_ = false;
+        connectedCpuSize_ = false;
         ApplyPending();
         return hr;
     }
@@ -832,7 +928,33 @@ HRESULT Filter::DisconnectPin(unsigned pin) noexcept {
     auto hr = pin == 0 ? input.Detach() : audio.Detach();
     return hr;
 }
+HRESULT Filter::ConnectVideo(IPin* peer, const AM_MEDIA_TYPE* type) {
+    if (Reentrant()) return VFW_E_WRONG_STATE;
+    std::lock_guard<std::recursive_mutex> guard(controlMutex);
+    if (!peer) return E_POINTER;
+    if (video.IsConnected()) return VFW_E_ALREADY_CONNECTED;
+    const auto config = ConfigurationSnapshot();
+    const auto native = CpuConfiguration(config);
+    if (!preferCpuSize_ && (config.width != native.width || config.height != native.height)) {
+        preparedGpu_.reset(new (std::nothrow) GpuScene);
+        preparedGpuResult_ = preparedGpu_ ? preparedGpu_->Initialize(config.width, config.height, config.seed) : E_OUTOFMEMORY;
+#ifdef ZP_TESTING
+        if (faults_.fetch_and(~1u) & 1u) preparedGpuResult_ = DXGI_ERROR_UNSUPPORTED;
+#endif
+        if (FAILED(preparedGpuResult_)) {
+            preparedGpu_.reset();
+            preferCpuSize_ = true;
+        }
+    }
+    const auto hr = video.CBaseOutputPin::Connect(peer, type);
+    if (FAILED(hr)) {
+        preparedGpu_.reset();
+        preparedGpuResult_ = S_FALSE;
+    }
+    return hr;
+}
 void Filter::VideoConnected() noexcept {
+    connectedCpuSize_ = preferCpuSize_.load();
     startupOutput_ = StartupOutput::Complete;
     if (state && !flushing_)
         RequestControl(1);
@@ -849,19 +971,14 @@ HRESULT Filter::StartWorkers() noexcept {
         PIN_INFO info{};
         if (SUCCEEDED(session->peer->QueryPinInfo(&info)))
             session->peerFilter.Attach(info.pFilter);
-        session->config = configuration;
+        session->config = ConfigurationSnapshot();
         CMediaType type;
         auto hr = video.ConnectionMediaType(&type);
-        if (FAILED(hr) || FAILED(video.CheckMediaType(&type))) {
+        if (FAILED(hr) || (!VideoLayout(type, session->config, session->stride, session->bottomUp, session->bytes) &&
+                           !VideoLayout(type, CpuConfiguration(session->config), session->stride, session->bottomUp, session->bytes))) {
             videoResult_ = VFW_E_TYPE_NOT_ACCEPTED;
             return S_OK;
         }
-        const auto* bitmap = type.formattype == FORMAT_VideoInfo2
-                                 ? &reinterpret_cast<const VIDEOINFOHEADER2*>(type.pbFormat)->bmiHeader
-                                 : &reinterpret_cast<const VIDEOINFOHEADER*>(type.pbFormat)->bmiHeader;
-        session->bottomUp = bitmap->biHeight > 0;
-        session->stride = bitmap->biWidth * 4;
-        session->bytes = session->stride * session->config.height;
         session->mediaType = std::make_shared<CMediaType>(type, &hr);
         if (FAILED(hr)) {
             videoResult_ = hr;
@@ -876,12 +993,19 @@ HRESULT Filter::StartWorkers() noexcept {
             hr = E_OUTOFMEMORY;
 #endif
         suspended_ = FAILED(hr);
+        reconnectRequired_ = pendingConfigurationValid_;
         videoResult_ = hr;
         stopping_ = false;
         renderDone_ = suspended_.load();
         renderAlive_ = !suspended_.load();
         videoEosSent_ = false;
         ++generation_;
+        session->preparedGpu = std::move(preparedGpu_);
+        session->preparedGpuResult = preparedGpuResult_;
+        if (session->preparedGpuResult == S_FALSE &&
+            actual.cbBuffer < static_cast<LONG>(session->config.width * session->config.height * 4))
+            session->preparedGpuResult = VFW_E_BUFFER_OVERFLOW;
+        preparedGpuResult_ = S_FALSE;
         session_ = session;
         if (!suspended_) {
             session->analyzer = std::make_shared<analysis::Analyzer>();
@@ -1398,25 +1522,61 @@ STDMETHODIMP Filter::ProbeTiming(std::int64_t* time, std::int64_t* endpoint, std
 void Filter::RenderLoop(std::shared_ptr<VideoSession> session) noexcept {
     const auto com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     streamingFilter = this;
-    const auto config = session->config;
+    auto config = session->config;
     try {
-        GpuScene gpu;
+        auto prepared = std::move(session->preparedGpu);
+        GpuScene fresh;
+        GpuScene& gpu = prepared ? *prepared : fresh;
         CpuScene cpu;
         analysis::FeatureSmoother smoother;
         auto currentStride = session->stride, currentBytes = session->bytes;
         bool currentBottomUp = session->bottomUp;
         auto currentMediaType = session->mediaType;
-        const auto rememberLayout = [&](const AM_MEDIA_TYPE* attached) {
-            if (!attached)
+        auto cpuConfig = CpuConfiguration(config);
+        bool viewportProbe = false, probeSubmitted = false;
+        LONG sampleCapacity = LONG_MAX;
+        ALLOCATOR_PROPERTIES pool{};
+        session->allocator->GetProperties(&pool);
+        bool surfaceResize = false, peerResized = false;
+        ZPAudVizConfiguration previousConfig{};
+        std::shared_ptr<const CMediaType> previousType;
+        uint64_t seenViewport = 0;
+        bool discontinuous = true;
+        const auto rememberLayout = [&](const AM_MEDIA_TYPE* attached) -> HRESULT {
+            if (!attached) return S_OK;
+            HRESULT hr = S_OK;
+            auto next = std::make_shared<CMediaType>(*attached, &hr);
+            if (SUCCEEDED(hr) && !viewportProbe) hr = video.RememberMediaType(*next);
+            if (SUCCEEDED(hr)) currentMediaType = std::move(next);
+            return hr;
+        };
+        // Keep the existing allocator. A smaller RGB32 picture can travel in a
+        // larger sample, but only after the renderer accepts the new media type.
+        const auto selectSize = [&](bool cpuSize) -> HRESULT {
+            const auto& desired = cpuSize ? cpuConfig : config;
+            preferCpuSize_ = cpuSize;
+            if (VideoLayout(*currentMediaType, desired, currentStride, currentBottomUp, currentBytes))
                 return S_OK;
-            HRESULT copied = S_OK;
-            auto next = std::make_shared<CMediaType>(*attached, &copied);
-            if (FAILED(copied))
-                return copied;
-            copied = video.RememberMediaType(*next);
-            if (SUCCEEDED(copied))
-                currentMediaType = std::move(next);
-            return copied;
+            ALLOCATOR_PROPERTIES props{};
+            HRESULT hr = session->allocator->GetProperties(&props);
+            if (FAILED(hr)) return hr;
+            const unsigned bytes = desired.width * desired.height * 4;
+            if (props.cbBuffer < static_cast<LONG>(bytes) && !surfaceResize) return VFW_E_BUFFER_OVERFLOW;
+            const int index = (currentMediaType->formattype == FORMAT_VideoInfo2 ? 0 : 2) + (currentBottomUp ? 0 : 1);
+            auto next = std::make_shared<CMediaType>();
+            hr = MakeVideoType(index, next.get(), desired, config.width, config.height);
+            if (FAILED(hr)) return hr;
+            ComPtr<IPinConnection> dynamic;
+            hr = session->peer.As(&dynamic);
+            if (SUCCEEDED(hr)) hr = dynamic->DynamicQueryAccept(next.get());
+            if (hr == E_NOINTERFACE || hr == E_NOTIMPL) hr = session->peer->QueryAccept(next.get());
+            if (hr != S_OK) return FAILED(hr) ? hr : VFW_E_TYPE_NOT_ACCEPTED;
+            currentMediaType = std::move(next);
+            currentBottomUp = !(index % 2);
+            currentStride = desired.width * 4;
+            currentBytes = bytes;
+            if (!viewportProbe) discontinuous = true;
+            return S_OK;
         };
         unsigned recoveries = 0;
         bool cpuMode = false;
@@ -1428,7 +1588,9 @@ void Filter::RenderLoop(std::shared_ptr<VideoSession> session) noexcept {
             fallbackConfig.seed = effects_.Snapshot(config.seed).seed;
             cpuSeed = fallbackConfig.seed;
             cpuSerial = UINT64_MAX;
-            auto result = cpu.Initialize(fallbackConfig);
+            auto result = selectSize(true);
+            if (SUCCEEDED(result)) result = cpu.Initialize(fallbackConfig);
+            else reconnectRequired_ = true;
             cpuMode = SUCCEEDED(result);
             degraded_ = true;
             renderMode_ = cpuMode ? 2 : 0;
@@ -1448,24 +1610,59 @@ void Filter::RenderLoop(std::shared_ptr<VideoSession> session) noexcept {
             }
             return useCpu();
         };
-        auto hr = gpu.Initialize(config.width, config.height, config.seed);
+        auto hr = session->preparedGpuResult;
+        if (hr == S_FALSE) hr = gpu.Initialize(config.width, config.height, config.seed);
 #ifdef ZP_TESTING
         if (faults_.fetch_and(~1u) & 1u)
             hr = DXGI_ERROR_UNSUPPORTED;
 #endif
+        if (SUCCEEDED(hr)) hr = selectSize(false);
         if (FAILED(hr)) {
             videoResult_ = hr;
-            if (!useCpu())
-                throw std::runtime_error("CPU initialization");
+            useCpu();
         } else {
             renderMode_ = 1;
             degraded_ = false;
         }
         std::uint64_t frameIndex = 0, seenGeneration = 0;
+        uint64_t probeFrame = 0, probeGeneration = 0;
         unsigned prerollFrames = 0;
-        bool discontinuous = true;
         REFERENCE_TIME preparation = 166667;
-        while (!stopping_) {
+        auto resizeScene = [&]() {
+            return cpuMode ? cpu.Resize(config) : gpu.Resize(config.width, config.height);
+        };
+        // Some renderers expose fixed-size surfaces through GetBuffer even when
+        // GetProperties advertises a larger pool. Change those surfaces using
+        // DirectShow's running ReceiveConnection protocol on the same pin.
+        auto resizePeer = [&](const CMediaType& type, bool& changed) {
+            auto proposal = cpuMode ? CpuConfiguration(config) : config;
+            video.SetSizeProposal(&proposal);
+            auto result = session->peer->ReceiveConnection(&video, &type);
+            changed = result == S_OK;
+            if (changed) result = session->receiver->NotifyAllocator(session->allocator.Get(), FALSE);
+            video.SetSizeProposal(nullptr);
+            // ReceiveConnection commits immediately. A Stop/seek between this call
+            // and the first new sample must restart with the renderer's actual type.
+            if (result == S_OK) result = video.RememberMediaType(type, &proposal);
+            if (result == S_OK) {
+                CAutoLock guard(&lock_);
+                configuration = config;
+                connectedCpuSize_ = cpuMode;
+                resolutionCapped_ = config.width != config.viewportWidth || config.height != config.viewportHeight;
+            }
+            return result;
+        };
+        auto restoreLayout = [&]() {
+            config = previousConfig;
+            cpuConfig = CpuConfiguration(config);
+            currentMediaType = previousType;
+            VideoLayout(*currentMediaType, cpuMode ? cpuConfig : config, currentStride, currentBottomUp, currentBytes);
+            HRESULT result = S_OK;
+            if (peerResized) result = resizePeer(*previousType, peerResized);
+            surfaceResize = peerResized = viewportProbe = probeSubmitted = false;
+            return result == S_OK ? S_OK : (FAILED(result) ? result : VFW_E_TYPE_NOT_ACCEPTED);
+        };
+        while (!stopping_ && !suspended_) {
 #ifdef ZP_TESTING
             const auto fault = faults_.fetch_and(~(1u | 2u | 16u | 32u));
             if (fault & 32u)
@@ -1523,6 +1720,7 @@ void Filter::RenderLoop(std::shared_ptr<VideoSession> session) noexcept {
                             (preparation * 7 + static_cast<REFERENCE_TIME>(ready.elapsedNs / 100)) / 8,
                             166667, 800000);
                         BYTE* pixels = nullptr;
+                        sampleCapacity = sample->GetSize();
                         acquire = sample->GetPointer(&pixels);
                         const auto row = config.width * 4u;
                         auto stride = currentStride, bytes = currentBytes;
@@ -1562,17 +1760,20 @@ void Filter::RenderLoop(std::shared_ptr<VideoSession> session) noexcept {
                             sample->SetDiscontinuity(discontinuous);
                             std::lock_guard<std::mutex> guard(queueMutex_);
                             if (!flushing_ && gen == generation_ && queue_.size() < 2) {
-                                queue_.push_back({sample, gen, currentMediaType});
+                                queue_.push_back({sample, gen, currentMediaType, config, cpuMode, viewportProbe});
                                 maxQueue_ = std::max<std::uint64_t>(maxQueue_, queue_.size());
                                 discontinuous = false;
                                 queueChanged_.notify_all();
                             } else
                                 ++dropped_;
                         } else {
-                            ++dropped_;
-                            videoResult_ = FAILED(acquire) ? acquire : VFW_E_BUFFER_OVERFLOW;
-                            reconnectRequired_ = true;
-                            suspended_ = true;
+                            const HRESULT failure = FAILED(acquire) ? acquire : VFW_E_BUFFER_OVERFLOW;
+                            if (viewportProbe) session->viewportReply = failure;
+                            else {
+                                ++dropped_;
+                                videoResult_ = failure;
+                                reconnectRequired_ = suspended_ = true;
+                            }
                         }
                     } else if (acquire == VFW_E_TIMEOUT && !stopping_ && !flushing_) {
                         consumed = false;
@@ -1589,6 +1790,94 @@ void Filter::RenderLoop(std::shared_ptr<VideoSession> session) noexcept {
                 continue;
             } else if (!cpuMode)
                 ++readbackBusy_;
+            if (viewportProbe && probeSubmitted) {
+                const HRESULT reply = session->viewportReply.load();
+                if (reply == E_PENDING) {
+                    std::unique_lock<std::mutex> guard(queueMutex_);
+                    queueChanged_.wait_for(guard, std::chrono::milliseconds(1));
+                    continue;
+                }
+                if (reply != S_OK) {
+                    videoResult_ = FAILED(reply) ? reply : VFW_E_TYPE_NOT_ACCEPTED;
+                    hr = restoreLayout();
+                    if (SUCCEEDED(hr)) hr = resizeScene();
+                    if (FAILED(hr)) {
+                        videoResult_ = hr;
+                        reconnectRequired_ = suspended_ = true;
+                        break;
+                    }
+                    if (gen == probeGeneration) frameIndex = probeFrame;
+                    prerollFrames = 0;
+                }
+                surfaceResize = peerResized = viewportProbe = probeSubmitted = false;
+            }
+            if (state == 2 && !viewportProbe && viewportRevision_.load() != seenViewport && GetTickCount64() >= viewportDue_) {
+                auto desired = config;
+                uint64_t revision = 0;
+                {
+                    CAutoLock guard(&lock_);
+                    if (GetTickCount64() >= viewportDue_) {
+                        revision = viewportRevision_;
+                        ApplyViewport(desired);
+                    }
+                }
+                if (revision && !cpuMode && gpu.HasPending()) {
+                    // Finish old readbacks with their original layout before replacing the surfaces.
+                    gpu.Flush();
+                    std::unique_lock<std::mutex> guard(queueMutex_);
+                    queueChanged_.wait_for(guard, std::chrono::milliseconds(1));
+                    continue;
+                }
+                const auto wire = cpuMode ? CpuConfiguration(desired) : desired;
+                const bool resizeSurfaces = sampleCapacity < pool.cbBuffer ||
+                    sampleCapacity < static_cast<LONG>(wire.width * wire.height * 4);
+                if (revision && resizeSurfaces) {
+                    std::unique_lock<std::mutex> guard(queueMutex_);
+                    if (!queue_.empty() || inFlight_) {
+                        queueChanged_.wait_for(guard, std::chrono::milliseconds(1));
+                        continue;
+                    }
+                }
+                if (revision) {
+                    seenViewport = revision;
+                    unsigned stride, bytes;
+                    bool bottomUp;
+                    if (VideoLayout(*currentMediaType, wire, stride, bottomUp, bytes) &&
+                        (!cpuMode || (config.width == desired.width && config.height == desired.height))) {
+                        config = desired;
+                        cpuConfig = CpuConfiguration(config);
+                        CAutoLock guard(&lock_);
+                        configuration = config;
+                        resolutionCapped_ = config.width != config.viewportWidth || config.height != config.viewportHeight;
+                    } else {
+                        previousConfig = config;
+                        previousType = currentMediaType;
+                        config = desired;
+                        cpuConfig = CpuConfiguration(config);
+                        viewportProbe = true;
+                        session->viewportReply = E_PENDING;
+                        surfaceResize = resizeSurfaces;
+                        hr = selectSize(cpuMode);
+                        if (SUCCEEDED(hr)) hr = resizeScene();
+                        const bool sceneResized = SUCCEEDED(hr);
+                        if (sceneResized && surfaceResize) {
+                            hr = resizePeer(*currentMediaType, peerResized);
+                        }
+                        if (hr != S_OK) {
+                            videoResult_ = FAILED(hr) ? hr : VFW_E_TYPE_NOT_ACCEPTED;
+                            hr = restoreLayout();
+                            if (SUCCEEDED(hr) && sceneResized) hr = resizeScene();
+                            if (FAILED(hr)) {
+                                videoResult_ = hr;
+                                reconnectRequired_ = suspended_ = true;
+                                break;
+                            }
+                        } else {
+                            prerollFrames = 0;
+                        }
+                    }
+                }
+            }
             const bool running = state == 2;
             const auto now = StreamNow();
             if (suspended_)
@@ -1669,6 +1958,7 @@ void Filter::RenderLoop(std::shared_ptr<VideoSession> session) noexcept {
                     hr = session->allocator->GetBuffer(&sample, nullptr, nullptr, AM_GBF_NOWAIT);
                     if (SUCCEEDED(hr)) {
                         BYTE* pixels = nullptr;
+                        sampleCapacity = sample->GetSize();
                         hr = sample->GetPointer(&pixels);
                         auto stride = currentStride, bytes = currentBytes;
                         bool bottomUp = currentBottomUp;
@@ -1677,7 +1967,7 @@ void Filter::RenderLoop(std::shared_ptr<VideoSession> session) noexcept {
                             hr = sample->GetMediaType(&attached);
                         std::unique_ptr<AM_MEDIA_TYPE, decltype(&DeleteMediaType)> attachedOwner(
                             attached, &DeleteMediaType);
-                        if (attached && !VideoLayout(*attached, config, stride, bottomUp, bytes))
+                        if (attached && !VideoLayout(*attached, cpuConfig, stride, bottomUp, bytes))
                             hr = VFW_E_TYPE_NOT_ACCEPTED;
                         if (SUCCEEDED(hr))
                             hr = rememberLayout(attached);
@@ -1695,13 +1985,21 @@ void Filter::RenderLoop(std::shared_ptr<VideoSession> session) noexcept {
                             sample->SetDiscontinuity(discontinuous);
                             std::lock_guard<std::mutex> guard(queueMutex_);
                             if (!flushing_ && !stopping_ && gen == generation_ && queue_.size() < 2) {
-                                queue_.push_back({sample, gen, currentMediaType});
+                                queue_.push_back({sample, gen, currentMediaType, config, cpuMode, viewportProbe});
                                 maxQueue_ = std::max<std::uint64_t>(maxQueue_, queue_.size());
                                 discontinuous = false;
                                 queueChanged_.notify_all();
                             }
                         } else {
-                            videoResult_ = FAILED(hr) ? hr : VFW_E_BUFFER_OVERFLOW;
+                            hr = FAILED(hr) ? hr : VFW_E_BUFFER_OVERFLOW;
+                            if (viewportProbe) {
+                                probeFrame = frameIndex;
+                                probeGeneration = gen;
+                                probeSubmitted = true;
+                                session->viewportReply = hr;
+                                continue;
+                            }
+                            videoResult_ = hr;
                             suspended_ = true;
                             reconnectRequired_ = true;
                             break;
@@ -1710,13 +2008,18 @@ void Filter::RenderLoop(std::shared_ptr<VideoSession> session) noexcept {
                 } else {
                     hr = gpu.RequestEffect(effectRequest, &effects_);
                     if (SUCCEEDED(hr)) {
-                        hr = gpu.Submit(begin, end, gen, !running || eos_, features, effectTime, !running,
+                        hr = gpu.Submit(begin, end, gen, viewportProbe || !running || eos_, features, effectTime, !running,
                                         pcm ? &*pcm : nullptr);
                     }
                     if (hr == S_OK || hr == S_FALSE)
                         effects_.Publish(gpu.EffectStatus()); // Include preparation before the first frame.
                 }
                 if (hr == S_OK) {
+                    probeSubmitted = viewportProbe;
+                    if (viewportProbe) {
+                        probeFrame = frameIndex;
+                        probeGeneration = gen;
+                    }
                     ++generated_;
                     frameIndex += step;
                     ++prerollFrames;
@@ -1786,6 +2089,7 @@ void Filter::DeliveryLoop(std::shared_ptr<VideoSession> session) noexcept {
                     frame = std::move(queue_.front());
                     queue_.pop_front();
                     if (frame.generation != generation_) {
+                        if (frame.viewportProbe) session->viewportReply = S_FALSE;
                         ++dropped_;
                         continue;
                     }
@@ -1793,6 +2097,7 @@ void Filter::DeliveryLoop(std::shared_ptr<VideoSession> session) noexcept {
                         REFERENCE_TIME start = 0, stop = 0;
                         auto endpoint = endpoint_.load();
                         if (frame.sample->GetTime(&start, &stop) != S_OK || start >= endpoint) {
+                            if (frame.viewportProbe) session->viewportReply = S_FALSE;
                             ++dropped_;
                             continue;
                         }
@@ -1813,8 +2118,15 @@ void Filter::DeliveryLoop(std::shared_ptr<VideoSession> session) noexcept {
             // a seek/flush or rejected by Receive. Replay the immutable layout
             // associated with the next frame until a sample is accepted. A new
             // delivery worker also announces its first frame's actual layout.
-            if (!sendEos && frame.mediaType &&
-                (!deliveredMediaType || *frame.mediaType != *deliveredMediaType)) {
+            const bool announce = !sendEos && frame.mediaType &&
+                (!deliveredMediaType || *frame.mediaType != *deliveredMediaType);
+            bool sizeChange = false;
+            if (announce) {
+                unsigned stride, bytes;
+                bool bottomUp;
+                const auto& previous = deliveredMediaType ? deliveredMediaType : session->mediaType;
+                const auto wire = frame.cpu ? CpuConfiguration(frame.config) : frame.config;
+                sizeChange = !VideoLayout(*previous, wire, stride, bottomUp, bytes);
                 CMediaType announcement(*frame.mediaType, &hr);
                 if (SUCCEEDED(hr))
                     hr = frame.sample->SetMediaType(&announcement);
@@ -1826,18 +2138,38 @@ void Filter::DeliveryLoop(std::shared_ptr<VideoSession> session) noexcept {
             if (SUCCEEDED(hr))
                 hr = sendEos ? session->peer->EndOfStream() : session->receiver->Receive(frame.sample.Get());
             if (hr == S_OK && !sendEos) {
+                if (announce) {
+                    const auto accepted = frame.cpu ? CpuConfiguration(frame.config) : frame.config;
+                    hr = video.RememberMediaType(*frame.mediaType, &accepted);
+                    if (FAILED(hr)) {
+                        suspended_ = true;
+                        reconnectRequired_ = true;
+                        videoResult_ = hr;
+                    } else {
+                        connectedCpuSize_ = frame.cpu;
+                    }
+                }
+                if (frame.viewportProbe && SUCCEEDED(hr)) {
+                    CAutoLock guard(&lock_);
+                    if (!frame.cpu) videoResult_ = S_OK;
+                    configuration = frame.config;
+                    resolutionCapped_ = configuration.width != configuration.viewportWidth ||
+                                        configuration.height != configuration.viewportHeight;
+                }
                 deliveredMediaType = frame.mediaType;
                 ++delivered_;
                 failures = 0;
-            } else if (FAILED(hr)) {
-                videoResult_ = hr;
+            } else if (!frame.viewportProbe && (FAILED(hr) || (announce && hr == S_FALSE && !flushing_ && !stopping_))) {
+                videoResult_ = FAILED(hr) ? hr : VFW_E_TYPE_NOT_ACCEPTED;
                 if (!sendEos)
                     ++dropped_;
-                if (++failures >= 5 || hr == VFW_E_NOT_CONNECTED || hr == VFW_E_WRONG_STATE) {
+                ++failures;
+                if (sizeChange || failures >= 5 || hr == VFW_E_NOT_CONNECTED || hr == VFW_E_WRONG_STATE) {
                     suspended_ = true;
                     reconnectRequired_ = true;
                 }
             }
+            if (frame.viewportProbe) session->viewportReply = hr;
             {
                 std::lock_guard<std::mutex> guard(queueMutex_);
                 inFlight_ = false;

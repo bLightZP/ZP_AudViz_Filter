@@ -15,3 +15,6 @@ typedef struct ZpProjectMApi {
     void(__cdecl* destroy)(void* instance);
 } ZpProjectMApi;
 typedef int32_t(__cdecl* ZpGetProjectMApi)(uint32_t version, uint32_t bytes, ZpProjectMApi* api);
+// Optional export "ZpProjectMResize". Changes output pixels on the owning render
+// thread while preserving the existing preset instance and playback clock.
+typedef int32_t(__cdecl* ZpResizeProjectM)(void* instance, uint32_t width, uint32_t height);

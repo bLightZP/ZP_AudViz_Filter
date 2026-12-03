@@ -70,26 +70,8 @@ HRESULT GpuScene::Initialize(std::uint32_t width, std::uint32_t height, std::uin
                                 &requested, 1, D3D11_SDK_VERSION, &device_, &actual, &context_);
     if (FAILED(hr))
         return hr;
-    D3D11_TEXTURE2D_DESC desc{};
-    desc.Width = width;
-    desc.Height = height;
-    desc.MipLevels = desc.ArraySize = 1;
-    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-    desc.SampleDesc.Count = 1;
-    desc.BindFlags = D3D11_BIND_RENDER_TARGET;
-    hr = device_->CreateTexture2D(&desc, nullptr, &target_);
-    if (SUCCEEDED(hr))
-        hr = device_->CreateRenderTargetView(target_.Get(), nullptr, &view_);
-    if (FAILED(hr))
-        return hr;
-    desc.BindFlags = 0;
-    desc.Usage = D3D11_USAGE_STAGING;
-    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-    for (auto& slot : slots_) {
-        hr = device_->CreateTexture2D(&desc, nullptr, &slot.staging);
-        if (FAILED(hr))
-            return hr;
-    }
+    hr = Resize(width, height);
+    if (FAILED(hr)) return hr;
     effects::State defaults;
     activeRequest_ = defaults.Snapshot(seed);
     desired_ = activeRequest_;
@@ -108,6 +90,48 @@ HRESULT GpuScene::Initialize(std::uint32_t width, std::uint32_t height, std::uin
         return FAILED(hr) ? hr : E_UNEXPECTED;
     status_.activeId = ZP_EFFECT_RIBBON;
     ready_ = true;
+    return S_OK;
+}
+HRESULT GpuScene::Resize(unsigned width, unsigned height) noexcept {
+    if (target_ && width_ == width && height_ == height) return S_OK;
+    if (HasPending()) return E_PENDING;
+    if (!width || !height || uint64_t(width) * height * 4 > 40ull * 1024 * 1024) return E_INVALIDARG;
+    Ptr<ID3D11Texture2D> target;
+    Ptr<ID3D11RenderTargetView> view;
+    decltype(slots_) slots{};
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = width;
+    desc.Height = height;
+    desc.MipLevels = desc.ArraySize = 1;
+    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.BindFlags = D3D11_BIND_RENDER_TARGET;
+    auto hr = device_->CreateTexture2D(&desc, nullptr, &target);
+    if (SUCCEEDED(hr))
+        hr = device_->CreateRenderTargetView(target.Get(), nullptr, &view);
+    if (FAILED(hr))
+        return hr;
+    desc.BindFlags = 0;
+    desc.Usage = D3D11_USAGE_STAGING;
+    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    for (auto& slot : slots) {
+        hr = device_->CreateTexture2D(&desc, nullptr, &slot.staging);
+        if (FAILED(hr))
+            return hr;
+    }
+    if (active_) {
+        hr = active_->ResizeOutput(width, height);
+        if (FAILED(hr)) return hr;
+    }
+    // The simulation stays alive. Only the final drawing surface and its readback buffers change.
+    preparing_.reset();
+    compilingText_.Reset();
+    pausedPlaceholder_ = false;
+    width_ = width;
+    height_ = height;
+    target_ = std::move(target);
+    view_ = std::move(view);
+    slots_ = std::move(slots);
     return S_OK;
 }
 HRESULT GpuScene::ValidateDeviceMessages() const noexcept {

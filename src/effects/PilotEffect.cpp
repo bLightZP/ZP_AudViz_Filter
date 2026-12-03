@@ -15,22 +15,34 @@ float Safe(float value, float low = 0, float high = 1) noexcept {
 PilotEffect::PilotEffect(Context context, const Request& request, const ScriptProgram& program) noexcept
     : context_(context), initial_(request), program_(program),
       profile_(Find(request.id)->profiles[request.quality]), resources_(context, profile_.gpuBytes) {
-    auto scale = 1.0;
-    if (profile_.width && profile_.height)
-        scale =
-            std::min({1.0,
-                      (context.width >= context.height ? double(profile_.width) : double(profile_.height)) /
-                          context.width,
-                      (context.width >= context.height ? double(profile_.height) : double(profile_.width)) /
-                          context.height});
-    width_ = std::max(1u, unsigned(context.width * scale));
-    height_ = std::max(1u, unsigned(context.height * scale));
-    frame_.viewport = {float(context.width), float(context.height), float(context.width) / context.height, 0};
-    frame_.grid = {float(width_), float(height_), 1.0f / width_, 1.0f / height_};
+    ResizeOutput(context.width, context.height);
     std::copy_n(request.values.begin(), 4, frame_.controls.begin());
     frame_.limits = {float(profile_.raySteps), float(profile_.iterations), float(profile_.particles),
                      float(profile_.substeps)};
     frame_.timing = {1.0f / 60, 0, 100, float((request.seed ^ (request.seed >> 32)) % 104729) / 104729};
+}
+HRESULT PilotEffect::ResizeOutput(unsigned width, unsigned height) noexcept {
+    auto scale = 1.0;
+    if (profile_.width && profile_.height)
+        scale =
+            std::min({1.0,
+                      (width >= height ? double(profile_.width) : double(profile_.height)) /
+                          width,
+                      (width >= height ? double(profile_.height) : double(profile_.width)) /
+                          height});
+    const OutputSize size{std::max(1u, unsigned(width * scale)), std::max(1u, unsigned(height * scale))};
+    if (state_[current_].texture) {
+        auto hr = resources_.ResizeFeedback({&state_[current_], &state_[1 - current_]}, {width_, height_},
+                                            size, sampler_.Get());
+        if (FAILED(hr)) return hr;
+    }
+    context_.width = width;
+    context_.height = height;
+    width_ = size.width;
+    height_ = size.height;
+    frame_.viewport = {float(width), float(height), float(width) / height, frame_.viewport[3]};
+    frame_.grid = {float(width_), float(height_), 1.0f / width_, 1.0f / height_};
+    return S_OK;
 }
 HRESULT PilotEffect::PrepareStep() noexcept {
     auto* device = context_.device;

@@ -46,6 +46,7 @@ const
   ZP_S_OPERATION_PENDING = HResult($00040202);
   CLSID_ZPAudViz: TGUID = '{E8DCDF26-7B71-4275-B4C7-22848D2BEB34}';
   CLSID_ZPAudVizPropertyPage: TGUID = '{78309286-3529-4658-8127-773263B316C1}';
+  IID_IZPAudVizViewport: TGUID = '{52898EC9-78D7-4B5B-A444-D2FB17156F9F}';
   IID_IZPAudVizControl: TGUID = '{F83B27F3-3F35-4D60-860D-E5E5B2512E73}';
 
   ZP_EFFECTS_VERSION = 1;
@@ -101,6 +102,11 @@ type
     ResolutionLimit: Cardinal;
     LastAudioResult: HResult;
     AnalysisMode, AnalysisDrops: Cardinal;
+  end;
+
+  IZPAudVizViewport = interface(IUnknown)
+    ['{52898EC9-78D7-4B5B-A444-D2FB17156F9F}']
+    function SetViewportSize(Width, Height: LongWord): HResult; stdcall;
   end;
 
   IZPAudVizControl = interface(IUnknown)

@@ -239,6 +239,7 @@ class SinkPin final : public CBaseInputPin {
     std::atomic<int> count{0}, eosCount{0};
     std::atomic<bool> block{false}, fail{false}, entered{false}, flushing{false};
     bool collect = true;
+    std::atomic<bool> fixedVideoSize{false}, rejectAttachedResize{false};
     std::atomic<bool> ribbonImage{true};
     std::atomic<bool> requireOpArt{false};
     std::atomic<unsigned> nonOpArtFrames{0};
@@ -280,6 +281,11 @@ class SinkPin final : public CBaseInputPin {
         return CBaseInputPin::NotifyAllocator(allocator, readOnly);
     }
     HRESULT CheckMediaType(const CMediaType* type) override {
+        if (video_ && fixedVideoSize && IsConnected() && type->formattype == FORMAT_VideoInfo2 &&
+            m_mt.formattype == FORMAT_VideoInfo2 &&
+            reinterpret_cast<const VIDEOINFOHEADER2*>(type->pbFormat)->rcSource.bottom !=
+                reinterpret_cast<const VIDEOINFOHEADER2*>(m_mt.pbFormat)->rcSource.bottom)
+            return VFW_E_TYPE_NOT_ACCEPTED;
         return type->majortype == (video_ ? MEDIATYPE_Video : MEDIATYPE_Audio) ? S_OK
                                                                                : VFW_E_TYPE_NOT_ACCEPTED;
     }
@@ -298,6 +304,17 @@ class SinkPin final : public CBaseInputPin {
         if (!video_ && collect)
             observations.push_back(Observe(sample));
         else if (video_) {
+            AM_MEDIA_TYPE* attached = nullptr;
+            Hr(sample->GetMediaType(&attached), "sample layout");
+            std::unique_ptr<AM_MEDIA_TYPE, decltype(&DeleteMediaType)> owner(attached, &DeleteMediaType);
+            if (attached) {
+                CMediaType type(*attached);
+                if (rejectAttachedResize && type.formattype == FORMAT_VideoInfo2 && m_mt.formattype == FORMAT_VideoInfo2 &&
+                    reinterpret_cast<const VIDEOINFOHEADER2*>(type.pbFormat)->rcSource.bottom !=
+                        reinterpret_cast<const VIDEOINFOHEADER2*>(m_mt.pbFormat)->rcSource.bottom)
+                    return VFW_E_TYPE_NOT_ACCEPTED;
+                Hr(SetMediaType(&type), "apply sample layout");
+            }
             REFERENCE_TIME start = 0, stop = 0;
             Hr(sample->GetTime(&start, &stop), "video sample time");
             lastVideoStart = start;
@@ -309,6 +326,7 @@ class SinkPin final : public CBaseInputPin {
                                      ? &reinterpret_cast<const VIDEOINFOHEADER2*>(m_mt.pbFormat)->bmiHeader
                                      : &reinterpret_cast<const VIDEOINFOHEADER*>(m_mt.pbFormat)->bmiHeader;
             const auto stride = bitmap->biWidth * 4;
+            Check(sample->GetActualDataLength() == stride * std::abs(bitmap->biHeight), "payload matches advertised raster");
             const auto red = bitmap->biHeight > 0 ? (bitmap->biHeight - 1) * stride : 0;
             const RECT source = m_mt.formattype == FORMAT_VideoInfo2
                                     ? reinterpret_cast<const VIDEOINFOHEADER2*>(m_mt.pbFormat)->rcSource
@@ -1041,9 +1059,52 @@ void ResilienceTest(Loaded& loaded, bool faults, int cycles = 40) {
         Check(filter.As(&injection) == E_NOINTERFACE, "production has no fault interface");
         return;
     }
+    enum class FallbackCase { Initial, RefuseQuery, RefuseSample };
+    for (auto scenario : {FallbackCase::Initial, FallbackCase::RefuseQuery, FallbackCase::RefuseSample}) {
+        const bool initiallyCpu = scenario == FallbackCase::Initial;
+        Graph g(loaded, false);
+        auto config = ZPAudVizDefaultConfiguration();
+        config.width = 720;
+        config.height = 1280;
+        config.viewportWidth = 180;
+        config.viewportHeight = 320;
+        Hr(g.control->SetConfiguration(&config), "portrait source and viewport");
+        ComPtr<IZPAudVizTestControl> testing;
+        Hr(g.filter.As(&testing), "CPU negotiation fault interface");
+        g.video = new Sink(true);
+        g.videoRef = g.video;
+        g.video->pin.fixedVideoSize = scenario != FallbackCase::RefuseSample;
+        g.video->pin.rejectAttachedResize = scenario == FallbackCase::RefuseSample;
+        Hr(g.graph->AddFilter(g.videoRef.Get(), L"fixed-size video collector"), "add fixed-size renderer");
+        if (initiallyCpu) Hr(testing->InjectFault(1), "GPU unavailable before connecting video");
+        Hr(g.graph->ConnectDirect(g.videoPin.Get(), &g.video->pin, nullptr), "negotiate initial video");
+        if (!initiallyCpu) {
+            Hr(g.media->Run(), "start fixed-size GPU renderer");
+            Wait([&] { return g.video->pin.count > 0; }, 4000, "initial GPU picture");
+            Hr(testing->InjectFault(1), "GPU unavailable while streaming");
+            Wait([&] { auto s = Status(g.control.Get()); return (s.flags & ZP_STATUS_RECONNECT_REQUIRED) &&
+                        (s.flags & ZP_STATUS_VIDEO_SUSPENDED); }, 4000, "declined live change requests reconnect");
+            Check(Status(g.control.Get()).height == config.height, "rejected CPU size is not reported as delivered");
+            auto expected = g.Send(0);
+            Compare(expected, g.audio->pin.observations.back());
+            Hr(g.media->Stop(), "stop for video reconnect");
+            Hr(g.graph->Disconnect(g.videoPin.Get()), "disconnect GPU video output");
+            Hr(g.graph->Disconnect(&g.video->pin), "disconnect fixed-size renderer");
+            Hr(g.graph->ConnectDirect(g.videoPin.Get(), &g.video->pin, nullptr), "reconnect native CPU format");
+        }
+        CMediaType type;
+        Hr(g.videoPin->ConnectionMediaType(&type), "CPU format before streaming");
+        Check(type.lSampleSize == 180 * 320 * 4, "allocate native portrait samples");
+        auto before = g.video->pin.count.load();
+        Hr(g.media->Run(), "run native portrait CPU");
+        Wait([&] { return g.video->pin.count > before; }, 4000, "fixed-size renderer receives native CPU");
+        auto s = Status(g.control.Get());
+        Check(s.renderMode == 2 && s.width == 180 && s.height == 320, "native portrait status");
+    }
     for (unsigned fault = 1; fault <= 5; ++fault) {
         std::cerr << "fault scenario " << fault << "\n";
-        Graph g(loaded);
+        const bool resize = fault == 1 || fault == 2;
+        Graph g(loaded, true, false, false, false, resize ? 1280 : 320, resize ? 720 : 180);
         ComPtr<IZPAudVizTestControl> injection;
         Hr(g.filter.As(&injection), "private test-only fault interface");
         if (fault == 1 || fault == 3)
@@ -1086,6 +1147,15 @@ void ResilienceTest(Loaded& loaded, bool faults, int cycles = 40) {
         } else
             Wait([&] { return FAILED(Status(g.control.Get()).lastVideoResult); }, 4000,
                  "delivery failure recorded");
+        if (resize) {
+            Wait([&] { auto s = Status(g.control.Get()); return s.width == 640 && s.height == 360; },
+                 4000, "startup and live CPU fallback publish native raster");
+            CMediaType type;
+            Hr(g.videoPin->ConnectionMediaType(&type), "native CPU connection");
+            const auto* info = reinterpret_cast<const VIDEOINFOHEADER2*>(type.pbFormat);
+            Check(info->rcSource.right == 640 && info->rcSource.bottom == 360 &&
+                  type.lSampleSize == 640 * 360 * 4, "native CPU connection dimensions and bytes");
+        }
         for (int i = 0; i < 30; ++i) {
             auto expected = g.Send(i);
             Compare(expected, g.audio->pin.observations.back());
@@ -1095,6 +1165,10 @@ void ResilienceTest(Loaded& loaded, bool faults, int cycles = 40) {
         Hr(g.media->Run(), "restart degraded session");
         const auto previous = g.video->pin.count.load();
         Wait([&] { return g.video->pin.count > previous + 1; }, 4000, "fresh session recovers");
+        if (resize) {
+            Wait([&] { auto s = Status(g.control.Get()); return s.renderMode == 1 && s.width == 1280 && s.height == 720; },
+                 4000, "fresh GPU session restores requested wire dimensions");
+        }
         ComPtr<IMediaEvent> events;
         Hr(g.graph.As(&events), "event observer");
         long code = 0;
@@ -1112,6 +1186,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
 #include "EffectCases.h"
 #include "OrientationCases.h"
 #include "MpcOrientationCases.h"
+#include "ViewportCases.h"
 #include "ProjectMCases.h"
 #include "PropertyPageCases.h"
 #include "MpcPerformanceCases.h"
@@ -1454,6 +1529,7 @@ int wmain(int argc, wchar_t** argv) {
             SeekingTest(loaded);
         else if (mode == L"boundaries")
             BoundaryTest(loaded);
+        else if (mode == L"viewport" || mode == L"viewport-cpu") ViewportTest(loaded, mode == L"viewport-cpu");
         else if (mode == L"display-config")
             DisplayConfigurationTest(loaded);
         else if (mode == L"projectm-user-pack") ProjectMUserPackTest(loaded);
@@ -1463,7 +1539,12 @@ int wmain(int argc, wchar_t** argv) {
             EffectSeekTest(loaded);
         else if (mode == L"output-orientation" || mode == L"output-orientation-cpu")
             OutputOrientationTest(loaded, mode == L"output-orientation-cpu");
-        else if (mode == L"projectm-mpc") MpcOrientationTest(loaded, 11, {}, true);
+        else if (mode == L"projectm-mpc") MpcOrientationTest(loaded, 11, {}, MpcCheck::ProjectM);
+        else if (mode == L"evr-viewport" || mode == L"madvr-viewport") RendererViewportTest(loaded, mode == L"evr-viewport");
+        else if (mode == L"mpc-viewport") MpcOrientationTest(loaded, 11, {}, MpcCheck::Viewport);
+        else if (mode == L"mpc-script-viewport") MpcOrientationTest(loaded, 11, {}, MpcCheck::ScriptViewport);
+        else if (mode == L"mpc-projectm-viewport") MpcOrientationTest(loaded, 11, {}, MpcCheck::ProjectMViewport);
+        else if (mode == L"mpc-cpu-size") MpcOrientationTest(loaded, 11, {}, MpcCheck::CpuSize);
         else if (mode == L"mpc-orientation" && argc == 5)
             MpcOrientationTest(loaded, _wtoi(argv[3]), argv[4]);
         else if (mode == L"mpc-throughput" && (argc >= 8 && argc <= 11))

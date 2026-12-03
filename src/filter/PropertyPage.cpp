@@ -54,11 +54,35 @@ bool UnsignedNumber(const wchar_t*& p, unsigned& value) noexcept {
     } while (*p >= L'0' && *p <= L'9');
     return value != 0;
 }
-bool Dimension(const Text& text, unsigned& value) noexcept {
-    const auto* p = text.data();
-    return UnsignedNumber(p, value) && !*p && value <= 16384;
+struct FrameRatePreset {
+    const wchar_t* label;
+    unsigned numerator, denominator;
+};
+constexpr FrameRatePreset frameRates[] = {
+    {L"23.976", 24000, 1001}, {L"24", 24, 1}, {L"25", 25, 1},
+    {L"29.97", 30000, 1001},  {L"30", 30, 1}, {L"50", 50, 1},
+    {L"59.94", 60000, 1001},  {L"60", 60, 1}, {L"120", 120, 1},
+};
+Text FormatFrameRate(unsigned num, unsigned den) noexcept {
+    Text text{};
+    for (const auto& rate : frameRates) {
+        if (num == rate.numerator && den == rate.denominator) {
+            wcscpy_s(text.data(), text.size(), rate.label);
+            return text;
+        }
+    }
+    if (den == 1) swprintf_s(text.data(), text.size(), L"%u", num);
+    else swprintf_s(text.data(), text.size(), L"%u/%u", num, den);
+    return text;
 }
 bool FrameRate(const Text& text, unsigned& num, unsigned& den) noexcept {
+    for (const auto& rate : frameRates) {
+        if (wcscmp(text.data(), rate.label) == 0) {
+            num = rate.numerator;
+            den = rate.denominator;
+            return true;
+        }
+    }
     const auto* p = text.data();
     den = 1;
     if (!UnsignedNumber(p, num) || num > 240000) return false;
@@ -76,7 +100,7 @@ class SettingsPage final : public CUnknown, public IPropertyPage {
     ComPtr<IZPAudVizEffects> effects_;
     HWND window_{};
     PageSettings baseline_{}, draft_{};
-    Text width_{}, height_{}, rate_{}, message_{};
+    Text rate_{}, message_{};
     std::array<ZPEffectParameterInfo, effects::MaxParameters> controls_{};
     std::array<Text, effects::MaxParameters> values_{};
     std::array<std::array<wchar_t, 300>, 3> palettes_{};
@@ -148,25 +172,41 @@ class SettingsPage final : public CUnknown, public IPropertyPage {
         return S_OK;
     }
     void ShowValue() {
-        if (parameter_ >= count_) return;
-        const auto& p = controls_[parameter_];
-        const bool palette = p.id == paletteId_;
-        ShowWindow(GetDlgItem(window_, IDC_VALUE), palette ? SW_HIDE : SW_SHOWNA);
-        ShowWindow(GetDlgItem(window_, IDC_PALETTE), palette ? SW_SHOWNA : SW_HIDE);
-        if (palette) Combo(IDC_PALETTE, CB_SETCURSEL, _wtoi(values_[parameter_].data()));
-        else SetDlgItemTextW(window_, IDC_VALUE, values_[parameter_].data());
+        const HWND edit = GetDlgItem(window_, IDC_VALUE);
+        const HWND list = GetDlgItem(window_, IDC_PALETTE);
+        const bool hasValue = parameter_ < count_;
+        const bool palette = hasValue && paletteId_ && controls_[parameter_].id == paletteId_;
+        if (!hasValue || palette) ShowWindow(edit, SW_HIDE);
+        if (!palette) {
+            SendMessageW(list, CB_SHOWDROPDOWN, FALSE, 0);
+            ShowWindow(list, SW_HIDE);
+        }
         wchar_t hint[120]{};
-        if (!palette)
+        if (palette) {
+            Combo(IDC_PALETTE, CB_SETCURSEL, _wtoi(values_[parameter_].data()));
+            ShowWindow(list, SW_SHOWNA);
+        } else if (hasValue) {
+            const auto& p = controls_[parameter_];
+            SetWindowTextW(edit, values_[parameter_].data());
             swprintf_s(hint, L"%s to %s%s", FormatValue(p.minimum).data(), FormatValue(p.maximum).data(),
                        p.type == ZP_EFFECT_INTEGER ? L" (whole numbers)" : L"");
+            ShowWindow(edit, SW_SHOWNA);
+        }
         SetDlgItemTextW(window_, IDC_RANGE, hint);
+
+        // The edit border and the closed combo can have different heights at the
+        // current DPI. Erase the whole shared area, including any exposed strip.
+        RECT editRect{}, listRect{}, area{};
+        GetWindowRect(edit, &editRect);
+        GetWindowRect(list, &listRect);
+        UnionRect(&area, &editRect, &listRect);
+        MapWindowPoints(nullptr, window_, reinterpret_cast<POINT*>(&area), 2);
+        RedrawWindow(window_, &area, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
     }
     HRESULT Fill() {
         filling_ = true;
         const HRESULT hr = LoadControls();
         Combo(IDC_QUALITY, CB_SETCURSEL, draft_.effect.quality);
-        SetDlgItemTextW(window_, IDC_WIDTH, width_.data());
-        SetDlgItemTextW(window_, IDC_HEIGHT, height_.data());
         SetDlgItemTextW(window_, IDC_RATE, rate_.data());
         Combo(IDC_LIMIT, CB_SETCURSEL, draft_.output.resolutionLimit == ZP_RESOLUTION_4K ? 1 : 0);
         SetDlgItemTextW(window_, IDC_MESSAGE, message_.data());
@@ -178,10 +218,7 @@ class SettingsPage final : public CUnknown, public IPropertyPage {
         if (FAILED(hr)) return hr;
         draft_ = baseline_;
         const auto& out = draft_.output;
-        swprintf_s(width_.data(), width_.size(), L"%u", out.width);
-        swprintf_s(height_.data(), height_.size(), L"%u", out.height);
-        swprintf_s(rate_.data(), rate_.size(), L"%u/%u", out.fpsNumerator, out.fpsDenominator);
-        if (out.fpsDenominator == 1) swprintf_s(rate_.data(), rate_.size(), L"%u", out.fpsNumerator);
+        rate_ = FormatFrameRate(out.fpsNumerator, out.fpsDenominator);
         for (unsigned i = 0; i < values_.size(); ++i) values_[i] = FormatValue(draft_.effect.values[i]);
         parameter_ = 0;
         Message(baseline_.reconnect ? L"Output settings are waiting for the video pin to reconnect." : L"");
@@ -217,8 +254,8 @@ class SettingsPage final : public CUnknown, public IPropertyPage {
         else if (id == IDC_RATE && notification == CBN_SELCHANGE)
             Combo(id, CB_GETLBTEXT, Choice(id), reinterpret_cast<LPARAM>(rate_.data()));
         else if ((id == IDC_RATE && notification == CBN_EDITCHANGE) ||
-                 ((id == IDC_WIDTH || id == IDC_HEIGHT || id == IDC_VALUE) && notification == EN_CHANGE)) {
-            Text& text = id == IDC_WIDTH ? width_ : id == IDC_HEIGHT ? height_ : id == IDC_RATE ? rate_ : values_[parameter_];
+                 ((id == IDC_VALUE && parameter_ < count_) && notification == EN_CHANGE)) {
+            Text& text = id == IDC_RATE ? rate_ : values_[parameter_];
             GetDlgItemTextW(window_, id, text.data(), static_cast<int>(text.size()));
         } else return;
         Message(L"");
@@ -286,11 +323,11 @@ class SettingsPage final : public CUnknown, public IPropertyPage {
         if (!CreateDialogParamW(g_hInst, MAKEINTRESOURCEW(IDD_AUDVIZ_SETTINGS), parent, Dialog, reinterpret_cast<LPARAM>(this)))
             return HRESULT_FROM_WIN32(GetLastError());
         filling_ = true;
-        for (int id : {IDC_VALUE, IDC_WIDTH, IDC_HEIGHT}) Combo(id, EM_SETLIMITTEXT, 70);
+        Combo(IDC_VALUE, EM_SETLIMITTEXT, 70);
         Combo(IDC_RATE, CB_LIMITTEXT, 70);
         for (auto s : {L"Low", L"Balanced", L"High"}) Add(IDC_QUALITY, s);
         for (auto s : {L"1440p", L"4K (2160p)"}) Add(IDC_LIMIT, s);
-        for (auto s : {L"24", L"25", L"30", L"50", L"60", L"120", L"24000/1001", L"30000/1001", L"60000/1001"}) Add(IDC_RATE, s);
+        for (const auto& rate : frameRates) Add(IDC_RATE, rate.label);
         HRESULT hr = Fill();
         if (SUCCEEDED(hr)) hr = Move(rect);
         if (FAILED(hr)) Deactivate();
@@ -319,11 +356,8 @@ class SettingsPage final : public CUnknown, public IPropertyPage {
     STDMETHODIMP Apply() override {
         if (!settings_) return E_UNEXPECTED;
         if (!dirty_) return S_OK;
-        if (!Dimension(width_, draft_.output.width) || !Dimension(height_, draft_.output.height)) {
-            Message(L"Enter a width and height from 1 to 16384 pixels."); return E_INVALIDARG;
-        }
         if (!FrameRate(rate_, draft_.output.fpsNumerator, draft_.output.fpsDenominator)) {
-            Message(L"Enter 1 to 240 fps, as a whole number or a fraction such as 60000/1001."); return E_INVALIDARG;
+            Message(L"Choose a listed rate, or enter a whole number or fraction from 1 to 240 fps."); return E_INVALIDARG;
         }
         for (unsigned i = 0; i < count_; ++i) {
             const auto& p = controls_[i];

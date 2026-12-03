@@ -104,3 +104,8 @@ float4 compose_main(Vertex input) : SV_TARGET {
     float3 color=pow(max(0,radiance)/(1+max(0,radiance)),1.0/2.2);
     return float4(saturate(color),1);
 }
+
+// Transfer normalized feedback into a differently sized simulation grid.
+float4 ps_copy(Vertex input) : SV_TARGET {
+    return image0.SampleLevel(linearClamp, input.uv, 0);
+}

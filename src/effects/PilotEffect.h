@@ -17,6 +17,7 @@ class PilotEffect final : public NativeEffect {
   public:
     PilotEffect(Context context, const Request& request, const ScriptProgram& program) noexcept;
     HRESULT PrepareStep() noexcept override;
+    HRESULT ResizeOutput(unsigned width, unsigned height) noexcept override;
     HRESULT Render(ID3D11RenderTargetView* output, const Input& input) noexcept override;
     std::uint64_t ResourceBytes() const noexcept override { return resources_.Used(); }
     HRESULT ValidateFinite() noexcept override;

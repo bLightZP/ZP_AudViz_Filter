@@ -25,6 +25,12 @@ Unicode true
   OutFile "${ROOT}\out\ZPAudViz-Setup.exe"
 !endif
 
+VIProductVersion "${PRODUCT_VERSION}.0"
+VIAddVersionKey /LANG=1033 "ProductName" "ZP AudViz"
+VIAddVersionKey /LANG=1033 "FileDescription" "ZP AudViz DirectShow filter installer"
+VIAddVersionKey /LANG=1033 "FileVersion" "${PRODUCT_VERSION}"
+VIAddVersionKey /LANG=1033 "ProductVersion" "${PRODUCT_VERSION}"
+VIAddVersionKey /LANG=1033 "LegalCopyright" "Copyright (c) ZP AudViz contributors"
 Name "ZP AudViz"
 InstallDir ""
 BrandingText "ZP AudViz"

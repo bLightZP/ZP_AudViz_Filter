@@ -7,9 +7,13 @@ Copy the one standalone unit matching your target into the application's source/
 | Delphi 7, Windows 32-bit | [ZPAudViz32.pas](ZPAudViz32.pas) | `uses ZPAudViz32;` |
 | Delphi 10.3, Windows 64-bit | [ZPAudViz64.pas](ZPAudViz64.pas) | `uses ZPAudViz64;` |
 
-Each file contains the complete custom API: CLSID/IIDs, both COM interfaces, fixed-size records, flags, HRESULTs, quality/seed/transition constants, pin IDs, typed DLL export declarations and record initializers. They require only standard Windows/COM RTL units. No companion `.pas` or `.inc` file is needed. Both are ASCII without a BOM and use CRLF.
+Each file contains the complete custom API: CLSID/IIDs, the control, effects and viewport interfaces, fixed-size records, flags, HRESULTs, quality/seed/transition constants, pin IDs, typed DLL export declarations and record initializers. They require only standard Windows/COM RTL units. No companion `.pas` or `.inc` file is needed. Both are ASCII without a BOM and use CRLF.
 
 Use a DLL with the same bitness as the host: `out/x86-release/ZPAudViz.dll` for Delphi 7 Win32, or `out/x64-release/ZPAudViz.dll` for Delphi 10.3 Win64. The units reject the wrong target at compile time. Select exactly one binding; avoid combining it with the legacy `ZPAudVizControl`/`ZPAudVizEffects` units in the same uses clause.
+
+## Viewport notifications
+
+Keep an `IZPAudVizViewport` reference on the media-engine graph thread. Query it from each new filter instance. Before connecting video, call `Viewport.SetViewportSize(WidthPx, HeightPx)` with the physical dimensions of the displayed picture. Repeat after destination, fullscreen or DPI changes. Pass `0, 0` on minimize. [Sizing and notification contract](../../docs/Contract.md#match-the-viewing-area)
 
 ## Using the API
 
@@ -41,7 +45,7 @@ Check successful status codes explicitly: `ZP_S_OPERATION_PENDING` means a reque
 
 `TZPAudVizUInt64` is `Int64` in Delphi 7, preserving all unsigned 64-bit wire bits, and `UInt64` in Delphi 10.3 Win64. Use the named revision sentinel and preserve seed/counter bit patterns in Delphi 7. `AppliedTime` is signed `Int64` in both units. No pointer-sized integers, strings, Delphi enums or Boolean fields appear in ABI records.
 
-Core ABI v1 remains frozen. The separate Milestone 2 effect-control API is still provisional until Stage H; these bindings match the current implemented DLL. See the [core contract](../../docs/Contract.md) and [effect-control contract](../../docs/EffectControl.md).
+Core ABI v1 remains frozen. The separate Milestone 2 effect-control API is still provisional until Stage H; these bindings match the current implemented DLL. See the [core contract](../../docs/Contract.md) and [effect-control contract](../../docs/EffectControl.md). Player integration remains in the media-engine project.
 
 ## Validation
 

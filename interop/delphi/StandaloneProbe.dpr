@@ -32,6 +32,7 @@ var
   Factory: IClassFactory;
   Instance, ControlIdentity, EffectsIdentity: IUnknown;
   Control: IZPAudVizControl;
+  Viewport: IZPAudVizViewport;
   Effects: IZPAudVizEffects;
   Caps: TZPAudVizCapabilities;
   Config: TZPAudVizConfiguration;
@@ -95,6 +96,10 @@ begin
     ZPAudVizInitStatus(CoreStatus);
     OleCheck(Control.GetStatus(CoreStatus));
     Check((CoreStatus.Width = 1920) and (CoreStatus.Height = 1080), 'Core configuration vtable');
+    OleCheck(Instance.QueryInterface(IID_IZPAudVizViewport, Viewport));
+    OleCheck(Viewport.SetViewportSize(321, 179));
+    OleCheck(Control.GetStatus(CoreStatus));
+    Check((CoreStatus.Width = 321) and (CoreStatus.Height = 179), 'Viewport vtable and physical size');
     ZPAudVizInitEffectStatus(Status);
     OleCheck(Effects.GetEffectStatus(Status));
     Check(Status.Seed = ZP_EFFECT_ANY_REVISION, 'Full unsigned configuration seed bits');
@@ -157,7 +162,7 @@ begin
     Check(Serial = 3, 'Reset serial');
     ZPAudVizInitEffectSelection(Selection);
     Check(Effects.SelectEffect(Selection, Serial) = ZP_S_OPERATION_PENDING, 'ANY_REVISION after mutations');
-    Effects := nil; Control := nil; Instance := nil;
+    Viewport := nil; Effects := nil; Control := nil; Instance := nil;
     ControlIdentity := nil; EffectsIdentity := nil; Factory := nil;
     for UnloadPoll := 1 to 5000 do
     begin
@@ -167,7 +172,7 @@ begin
     Check(CanUnload() = S_OK, 'Clean unload');
     Writeln('PASS: standalone target binding, all layouts/methods, ', Catalog.Count, ' effects, UTF-16, unsigned seed bits, revisions and unload');
   finally
-    Effects := nil; Control := nil; Instance := nil;
+    Viewport := nil; Effects := nil; Control := nil; Instance := nil;
     ControlIdentity := nil; EffectsIdentity := nil; Factory := nil;
     if Assigned(CanUnload) then
       if CanUnload() = S_OK then FreeLibrary(Module);

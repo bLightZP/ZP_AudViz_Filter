@@ -17,6 +17,7 @@
 #endif
 
 namespace zp {
+class GpuScene;
 class Filter;
 class AudioInput final : public CBaseInputPin {
   public:
@@ -111,9 +112,10 @@ class VideoOutput final : public CBaseOutputPin {
     VideoOutput(Filter* owner, CCritSec* lock, HRESULT* hr);
     HRESULT CheckMediaType(const CMediaType* type) override;
     HRESULT GetMediaType(int index, CMediaType* type) override;
+    void SetSizeProposal(const ZPAudVizConfiguration* proposal) noexcept;
     HRESULT DecideBufferSize(IMemAllocator* allocator, ALLOCATOR_PROPERTIES* properties) override;
     HRESULT CompleteConnect(IPin* pin) override;
-    HRESULT RememberMediaType(const CMediaType& type) noexcept;
+    HRESULT RememberMediaType(const CMediaType& type, const ZPAudVizConfiguration* acceptedSize = nullptr) noexcept;
     STDMETHODIMP Connect(IPin* pin, const AM_MEDIA_TYPE* type) override;
     STDMETHODIMP Disconnect() override;
     HRESULT Detach() {
@@ -126,11 +128,13 @@ class VideoOutput final : public CBaseOutputPin {
 
   private:
     Filter* owner_;
+    ZPAudVizConfiguration sizeProposal_{};
 };
 class Filter final : public CBaseFilter,
                      public ISpecifyPropertyPages2,
                      public IPageSettings,
                      public IZPAudVizControl,
+                     public IZPAudVizViewport,
                      public IZPAudVizEffects
 #ifdef ZP_TESTING
     ,
@@ -152,6 +156,8 @@ class Filter final : public CBaseFilter,
     STDMETHODIMP Run(REFERENCE_TIME start) override;
     STDMETHODIMP Stop() override;
     STDMETHODIMP SetSyncSource(IReferenceClock* clock) override;
+    STDMETHODIMP SetViewportSize(uint32_t width, uint32_t height) override;
+    bool TracksViewport() const noexcept { return viewportMode_; }
     STDMETHODIMP GetCapabilities(ZPAudVizCapabilities* value) override;
     STDMETHODIMP SetConfiguration(const ZPAudVizConfiguration* value) override;
     STDMETHODIMP GetPages(CAUUID* pages) override;
@@ -193,6 +199,8 @@ class Filter final : public CBaseFilter,
     void RefreshAudioRoute() noexcept;
     void VideoConnected() noexcept;
     ZPAudVizConfiguration ConfigurationSnapshot() noexcept;
+    bool PreferCpuSize() const noexcept { return preferCpuSize_; }
+    HRESULT ConnectVideo(IPin* peer, const AM_MEDIA_TYPE* type);
     bool Reentrant() const noexcept;
 #ifdef ZP_TESTING
     STDMETHODIMP InjectFault(std::uint32_t kind) override;
@@ -208,7 +216,12 @@ class Filter final : public CBaseFilter,
         Microsoft::WRL::ComPtr<IMemInputPin> receiver;
         Microsoft::WRL::ComPtr<IPin> peer;
     };
+    // Hand the initialized device to the worker after media-type negotiation.
+    std::unique_ptr<GpuScene> preparedGpu_;
+    HRESULT preparedGpuResult_ = S_FALSE;
     struct VideoSession {
+        std::unique_ptr<GpuScene> preparedGpu;
+        HRESULT preparedGpuResult = S_FALSE;
         Microsoft::WRL::ComPtr<IMemAllocator> allocator;
         Microsoft::WRL::ComPtr<IMemInputPin> receiver;
         Microsoft::WRL::ComPtr<IPin> peer;
@@ -216,6 +229,7 @@ class Filter final : public CBaseFilter,
         ZPAudVizConfiguration config{};
         std::shared_ptr<analysis::Analyzer> analyzer;
         std::shared_ptr<const CMediaType> mediaType;
+        std::atomic<HRESULT> viewportReply{E_PENDING};
         bool bottomUp = true;
         std::uint32_t stride = 0, bytes = 0;
     };
@@ -239,6 +253,12 @@ class Filter final : public CBaseFilter,
     enum class StartupOutput { Host, Saved, Complete };
     std::atomic<StartupOutput> startupOutput_{StartupOutput::Host};
     HRESULT ConfigureOutput(ZPAudVizConfiguration candidate);
+    // Raw destination size is per instance. The UI thread posts, the render worker consumes.
+    std::atomic<bool> viewportMode_{false};
+    uint32_t viewportWidth_ = 0, viewportHeight_ = 0, viewportLimit_ = ZP_RESOLUTION_1440P;
+    std::atomic<uint64_t> viewportRevision_{0};
+    std::atomic<uint64_t> viewportDue_{0};
+    void ApplyViewport(ZPAudVizConfiguration& config) const noexcept;
     bool pendingCapped_ = false, pendingConfigurationValid_ = false;
     void ApplyPending() noexcept;
     std::atomic<unsigned> controlRequests_{0};
@@ -261,6 +281,8 @@ class Filter final : public CBaseFilter,
         Microsoft::WRL::ComPtr<IMediaSample> sample;
         std::uint64_t generation;
         std::shared_ptr<const CMediaType> mediaType;
+        ZPAudVizConfiguration config;
+        bool cpu, viewportProbe;
     };
     std::deque<Frame> queue_;
     bool inFlight_ = false, videoEosSent_ = false;
@@ -268,6 +290,7 @@ class Filter final : public CBaseFilter,
     std::atomic<bool> renderAlive_{false};
     std::atomic<HRESULT> videoResult_{S_OK};
     std::atomic<HRESULT> audioResult_{S_OK};
+    std::atomic<bool> preferCpuSize_{false}, connectedCpuSize_{false};
     std::atomic<std::uint32_t> renderMode_{0};
     std::atomic<std::uint64_t> generated_{0}, delivered_{0}, dropped_{0}, audioSamples_{0}, audioBytes_{0};
     std::atomic<std::uint64_t> readbackBusy_{0}, readbackNs_{0}, copyNs_{0}, maxQueue_{0};

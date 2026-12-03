@@ -13,6 +13,7 @@ class GpuScene {
     };
     HRESULT Initialize(std::uint32_t width, std::uint32_t height, std::uint64_t seed = 1,
                        SceneTuning tuning = {}, bool debugValidation = false) noexcept;
+    HRESULT Resize(unsigned width, unsigned height) noexcept;
     HRESULT ValidateDeviceMessages() const noexcept;
     std::string AdapterName() const;
     HRESULT ValidateEffectState() noexcept { return active_ ? active_->ValidateFinite() : E_UNEXPECTED; }

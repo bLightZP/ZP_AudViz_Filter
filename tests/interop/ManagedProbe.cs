@@ -49,6 +49,7 @@ internal static class ManagedProbe
             Marshal.ThrowExceptionForHR(effects.GetEffect(0, ref info, name, needed, out needed));
             Expect(info.Id == AudViz.ZP_EFFECT_RIBBON && name.Length + 1 == needed, "effect name");
 
+            Marshal.ThrowExceptionForHR(((IZPAudVizViewport)filter).SetViewportSize(321, 179));
             var param = EffectParameterInfo.Create();
             Expect(effects.GetParameter(info.Id, 0, ref param, null, 0, out needed) == BufferTooSmall, "size parameter name");
             name = new StringBuilder(checked((int)needed));

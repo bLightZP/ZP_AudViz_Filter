@@ -6,6 +6,8 @@ ZPAUDVIZ_CONSTANT GUID CLSID_ZPAudViz = {
     0xe8dcdf26, 0x7b71, 0x4275, {0xb4, 0xc7, 0x22, 0x84, 0x8d, 0x2b, 0xeb, 0x34}};
 ZPAUDVIZ_CONSTANT GUID IID_IZPAudVizControl = {
     0xf83b27f3, 0x3f35, 0x4d60, {0x86, 0x0d, 0xe5, 0xe5, 0xb2, 0x51, 0x2e, 0x73}};
+ZPAUDVIZ_CONSTANT GUID IID_IZPAudVizViewport = {
+    0x52898ec9, 0x78d7, 0x4b5b, {0xa4, 0x44, 0xd2, 0xfb, 0x17, 0x15, 0x6f, 0x9f}};
 ZPAUDVIZ_CONSTANT GUID CLSID_ZPAudVizPropertyPage = {
     0x78309286, 0x3529, 0x4658, {0x81, 0x27, 0x77, 0x32, 0x63, 0xb3, 0x16, 0xc1}};
 ZPAUDVIZ_CONSTANT uint32_t ZP_ABI_VERSION = 1;
@@ -72,6 +74,19 @@ DECLARE_INTERFACE_IID_(IZPAudVizControl, IUnknown, "F83B27F3-3F35-4D60-860D-E5E5
     STDMETHOD(GetCapabilities)(THIS_ ZPAudVizCapabilities* value) PURE;
     STDMETHOD(SetConfiguration)(THIS_ const ZPAudVizConfiguration* value) PURE;
     STDMETHOD(GetStatus)(THIS_ ZPAudVizStatus* value) PURE;
+    END_INTERFACE
+};
+#undef INTERFACE
+#define INTERFACE IZPAudVizViewport
+DECLARE_INTERFACE_IID_(IZPAudVizViewport, IUnknown, "52898EC9-78D7-4B5B-A444-D2FB17156F9F") {
+    BEGIN_INTERFACE
+#if !defined(__cplusplus) || defined(CINTERFACE)
+    STDMETHOD(QueryInterface)(THIS_ REFIID iid, void** object) PURE;
+    STDMETHOD_(ULONG, AddRef)(THIS) PURE;
+    STDMETHOD_(ULONG, Release)(THIS) PURE;
+#endif
+    // Physical destination pixels. Either zero means hidden/minimized.
+    STDMETHOD(SetViewportSize)(THIS_ uint32_t width, uint32_t height) PURE;
     END_INTERFACE
 };
 #pragma pop_macro("INTERFACE")

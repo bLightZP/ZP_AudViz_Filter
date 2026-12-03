@@ -114,8 +114,10 @@ void CpuTest() {
     auto first = std::make_unique<CpuScene>(), second = std::make_unique<CpuScene>();
     Hr(first->Initialize(config), "CPU initialize");
     Hr(second->Initialize(config), "CPU replay initialize");
-    const auto stride = config.width * 4 + 16;
-    Pixels a(static_cast<std::size_t>(stride) * config.height + 64, 0xcd), b(a.size(), 0xcd);
+    const auto size = first->Size();
+    Check(size.width == 96 && size.height == 60, "native CPU raster fits viewport");
+    const auto stride = size.width * 4 + 16;
+    Pixels a(static_cast<std::size_t>(stride) * size.height + 64, 0xcd), b(a.size(), 0xcd);
     for (unsigned i = 0; i < 8; ++i) {
         const auto time = FrameTime(i, 15, 1);
         const auto f = analysis::Synthetic(time, 123);
@@ -126,7 +128,7 @@ void CpuTest() {
     for (unsigned i = 0; i < 32; ++i)
         Check(a[i] == 0xcd && a[a.size() - 1 - i] == 0xcd, "CPU destination guards");
     Pixels image(a.begin() + 32, a.end() - 32);
-    CheckImage(image, config.width, config.height, stride);
+    CheckImage(image, size.width, size.height, stride);
     const auto time = FrameTime(4, 15, 1);
     const auto f = analysis::Synthetic(time, 123);
     first->Render(time, a.data() + 32, stride, false, f, 2);
@@ -134,10 +136,10 @@ void CpuTest() {
     second->Render(time, b.data() + 32, stride, false, f, 2);
     Check(a == b, "CPU generation reset removes history");
     second->Render(time, b.data() + 32, stride, true, f, 3);
-    for (unsigned y = 0; y < config.height; ++y)
+    for (unsigned y = 0; y < size.height; ++y)
         Check(std::memcmp(a.data() + 32 + static_cast<std::size_t>(y) * stride,
-                          b.data() + 32 + static_cast<std::size_t>(config.height - 1 - y) * stride,
-                          config.width * 4) == 0,
+                          b.data() + 32 + static_cast<std::size_t>(size.height - 1 - y) * stride,
+                          size.width * 4) == 0,
               "CPU orientation");
     config.width = 0;
     Check(first->Initialize(config) == E_INVALIDARG, "invalid CPU dimensions");
@@ -161,15 +163,16 @@ void CpuTest() {
         config.viewportWidth = 96;
         config.viewportHeight = 96;
         Hr(first->Initialize(config), "CPU aspect initialize");
-        Pixels pixels(static_cast<std::size_t>(config.width) * config.height * 4);
-        first->Render(10000000, pixels.data(), config.width * 4, false, analysis::Synthetic(10000000, 1), 1);
-        if (config.width > 1)
-            CheckImage(pixels, config.width, config.height, config.width * 4);
+        const auto raster = first->Size();
+        Pixels pixels(static_cast<std::size_t>(raster.width) * raster.height * 4);
+        first->Render(10000000, pixels.data(), raster.width * 4, false, analysis::Synthetic(10000000, 1), 1);
+        if (raster.width > 1)
+            CheckImage(pixels, raster.width, raster.height, raster.width * 4);
         else
             Check(pixels[3] == 255, "single-pixel fallback");
     }
-    config.width = 160;
-    config.height = 90;
+    config.width = config.viewportWidth = 160;
+    config.height = config.viewportHeight = 90;
     config.seed = 1;
     Hr(first->Initialize(config), "CPU seed initialize");
     config.seed = 2;
@@ -314,7 +317,8 @@ void Export(const std::filesystem::path& directory, SceneTuning tuning = {}) {
         config.viewportWidth = 480;
         config.viewportHeight = 270;
         Hr(cpu->Initialize(config, tuning), "export CPU initialize");
-        Pixels gpuPixels, cpuPixels(width * height * 4);
+        const auto raster = cpu->Size();
+        Pixels gpuPixels, cpuPixels(raster.width * raster.height * 4);
         // Bounded offline replay for appearance, not a timed throughput run.
         for (unsigned i = 0; i <= 30; ++i) {
             const auto t = 30000000 + FrameTime(i, 30, 1);
@@ -329,11 +333,11 @@ void Export(const std::filesystem::path& directory, SceneTuning tuning = {}) {
             Hr(gpu->Submit(t, t + 333333, 1, true, f), "export GPU submit");
             gpuPixels = Read(*gpu, width, height);
             if (i % 2 == 0)
-                cpu->Render(t, cpuPixels.data(), width * 4, false, f, 1);
+                cpu->Render(t, cpuPixels.data(), raster.width * 4, false, f, 1);
         }
         const auto stem = silence ? L"silence" : L"synthetic";
         WritePng(directory / (std::wstring(stem) + L"-gpu.png"), gpuPixels, width, height);
-        WritePng(directory / (std::wstring(stem) + L"-cpu.png"), cpuPixels, width, height);
+        WritePng(directory / (std::wstring(stem) + L"-cpu.png"), cpuPixels, raster.width, raster.height);
     }
 }
 void ExportAudio(const std::filesystem::path& directory, const wchar_t* mp3) {

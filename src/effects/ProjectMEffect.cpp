@@ -37,6 +37,16 @@ class ProjectMEffect final : public NativeEffect {
             return E_OUTOFMEMORY;
         }
     }
+    HRESULT ResizeOutput(unsigned width, unsigned height) noexcept override {
+        auto resize = reinterpret_cast<ZpResizeProjectM>(GetProcAddress(module_, "ZpProjectMResize"));
+        if (!resize) return E_NOINTERFACE;
+        const auto hr = resize(instance_, width, height);
+        if (SUCCEEDED(hr)) {
+            context_.width = width;
+            context_.height = height;
+        }
+        return hr;
+    }
     HRESULT Render(ID3D11RenderTargetView* output, const Input& input) noexcept override {
         static_assert(analysis::PcmWindow::Frames == ZP_PROJECTM_FRAMES);
         std::array<float, ZP_PROJECTM_FRAMES * 2> pcm;

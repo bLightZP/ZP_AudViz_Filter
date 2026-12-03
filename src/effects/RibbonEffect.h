@@ -5,6 +5,7 @@ class RibbonEffect final : public NativeEffect {
   public:
     RibbonEffect(Context context, const Request& request) noexcept;
     HRESULT PrepareStep() noexcept override;
+    HRESULT ResizeOutput(unsigned width, unsigned height) noexcept override;
     HRESULT Render(ID3D11RenderTargetView* output, const Input& input) noexcept override;
     std::uint64_t ResourceBytes() const noexcept override { return resources_.Used(); }
 

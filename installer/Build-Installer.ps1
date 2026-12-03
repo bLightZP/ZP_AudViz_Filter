@@ -1,9 +1,20 @@
 [CmdletBinding()]
-param([string]$MakeNsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe")
+param(
+    [string]$MakeNsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe",
+    [switch]$BuildRelease
+)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 foreach ($arch in 'x86', 'x64') {
     $release = Join-Path $root "out\$arch-release"
+    if ($BuildRelease) {
+        # Ninja caches the full compiler path. Reuse the configured MSVC host
+        # tools for each target, including trees created with Build.ps1 -CrossHost.
+        $cache = Join-Path $release 'CMakeCache.txt'
+        $crossHost = (Test-Path -LiteralPath $cache) -and
+            (Select-String -Quiet -LiteralPath $cache -Pattern '^CMAKE_CXX_COMPILER:FILEPATH=.*[\\/](Hostx64[\\/]x86|Hostx86[\\/]x64)[\\/]cl\.exe$')
+        & (Join-Path $root 'Build.ps1') -Architecture $arch -Configuration Release -SkipTests -CrossHost:$crossHost
+    }
     foreach ($file in 'ZPAudViz.dll', "Plugins\projectM\$arch\ZPAudVizProjectM.dll") {
         $path = Join-Path $release $file
         if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Build the $arch Release target first. Missing $path" }

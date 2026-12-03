@@ -5,6 +5,8 @@
 #include <d3d11.h>
 #include <wrl/client.h>
 #include <memory>
+#include <initializer_list>
+#include "render/OutputSize.h"
 namespace zp::effects {
 template <class T> using Ptr = Microsoft::WRL::ComPtr<T>;
 struct Context {
@@ -26,6 +28,8 @@ class Resources {
                    unsigned structureStride = 0) noexcept;
     HRESULT Depth(Ptr<ID3D11Texture2D>& texture, Ptr<ID3D11DepthStencilView>& view, unsigned width,
                   unsigned height, unsigned samples = 1) noexcept;
+    HRESULT ResizeFeedback(std::initializer_list<Surface*> surfaces, OutputSize oldSize, OutputSize size,
+                           ID3D11SamplerState* sampler) noexcept;
     std::uint64_t Used() const noexcept { return used_; }
 
   private:
@@ -50,6 +54,7 @@ class NativeEffect {
     // At most one bounded creation group/simulation slice per call.
     // S_FALSE means more preparation remains; no host/audio thread calls this.
     virtual HRESULT PrepareStep() noexcept = 0;
+    virtual HRESULT ResizeOutput(unsigned width, unsigned height) noexcept = 0;
     virtual HRESULT Render(ID3D11RenderTargetView* output, const Input& input) noexcept = 0;
     virtual std::uint64_t ResourceBytes() const noexcept = 0;
     // Bounded, test-only readback; never called by the filter render path.

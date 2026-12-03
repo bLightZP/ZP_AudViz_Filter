@@ -84,24 +84,33 @@ void PropertyPageTest(Loaded& loaded) {
         Check(SendDlgItemMessageW(dialog, id, CB_SETCURSEL, index, 0) == index, "select choice");
         SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(id, CBN_SELCHANGE), reinterpret_cast<LPARAM>(GetDlgItem(dialog,id)));
     };
+    auto chooseRate = [&](const wchar_t* label) {
+        const auto row = SendDlgItemMessageW(dialog, IDC_RATE, CB_FINDSTRINGEXACT, -1, reinterpret_cast<LPARAM>(label));
+        Check(row != CB_ERR, "frame rate preset label");
+        choose(IDC_RATE, static_cast<int>(row));
+    };
+    auto checkRateText = [&](const wchar_t* expected) {
+        wchar_t text[80]{};
+        GetDlgItemTextW(dialog, IDC_RATE, text, _countof(text));
+        Check(wcscmp(text, expected) == 0, "displayed frame rate");
+    };
     Check(page->IsPageDirty() == S_FALSE, "initially clean");
     const auto initial = EffectStatus(effects.Get());
     choose(IDC_QUALITY, ZP_EFFECT_HIGH);
-    edit(IDC_WIDTH, L"0");
+    edit(IDC_RATE, L"0");
+    SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(IDC_RATE, CBN_EDITCHANGE), reinterpret_cast<LPARAM>(GetDlgItem(dialog, IDC_RATE)));
     Check(site.flags == PROPPAGESTATUS_DIRTY && page->Apply() == E_INVALIDARG &&
           EffectStatus(effects.Get()).revision == initial.revision, "invalid batch never partially changes filter");
     Hr(page->Deactivate(), "dismiss draft");
     Hr(page->SetObjects(0, nullptr), "cancel changes");
     Hr(page->SetObjects(1, &object), "reconnect page");
     dialog = activate();
-    Check(page->IsPageDirty() == S_FALSE && GetDlgItemInt(dialog, IDC_WIDTH, nullptr, FALSE) == 320,
+    Check(page->IsPageDirty() == S_FALSE && Status(g.control.Get()).width == 320,
           "Cancel preserved output");
     choose(IDC_QUALITY, ZP_EFFECT_HIGH);
     edit(IDC_VALUE, L"1.5");
-    edit(IDC_WIDTH, L"3840");
-    edit(IDC_HEIGHT, L"2160");
     choose(IDC_LIMIT, 1);
-    choose(IDC_RATE, 8); // 60000/1001
+    chooseRate(L"59.94");
     Hr(page->Deactivate(), "site hides dirty page before Apply");
     Hr(page->Apply(), "apply staged controls after deactivation");
     Check(page->IsPageDirty() == S_FALSE && EffectStatus(effects.Get()).requestedQuality == ZP_EFFECT_HIGH,
@@ -115,14 +124,14 @@ void PropertyPageTest(Loaded& loaded) {
     Hr(g.videoPin->Disconnect(), "apply pending output");
     Hr(g.video->pin.Disconnect(), "disconnect collector");
     status = Status(g.control.Get());
-    Check(status.width == 3840 && status.height == 2160 && status.fpsNumerator == 60000 &&
+    Check(status.width == 320 && status.resolutionLimit == ZP_RESOLUTION_4K && status.fpsNumerator == 60000 &&
           status.fpsDenominator == 1001, "pending size, cap and fractional rate");
     {
         auto next = loaded.Create();
         ComPtr<IZPAudVizControl> control;
         Hr(next.As(&control), "new instance settings");
         const auto saved = Status(control.Get());
-        Check(saved.width == 3840 && saved.fpsDenominator == 1001, "automatic startup defaults restored");
+        Check(saved.width == ZPAudVizDefaultConfiguration().width && saved.fpsDenominator == 1001, "automatic startup defaults restored");
         auto startup = ZPAudVizDefaultConfiguration();
         startup.seed = 37;
         Hr(control->SetConfiguration(&startup), "host supplies monitor and viewport on graph creation");
@@ -130,7 +139,7 @@ void PropertyPageTest(Loaded& loaded) {
         Hr(next.As(&nextEffects), "new effect state");
         const auto nextStatus = EffectStatus(nextEffects.Get());
         auto negotiated = Status(control.Get());
-        Check(negotiated.width == 3840 && negotiated.height == 2160 && negotiated.fpsNumerator == 60000 &&
+        Check(negotiated.width == startup.width && negotiated.height == startup.height && negotiated.fpsNumerator == 60000 &&
               negotiated.fpsDenominator == 1001 && nextStatus.seed == 37 &&
               nextStatus.requestedQuality == ZP_EFFECT_HIGH && nextStatus.revision == 0,
               "new track retains output and quality through host startup");
@@ -138,9 +147,27 @@ void PropertyPageTest(Loaded& loaded) {
         Check(Status(control.Get()).width == startup.width, "later host changes still work");
     }
     dialog = activate();
+    checkRateText(L"59.94");
+    auto checkEditor = [&](bool palette) {
+        // The parent stays hidden during the test. Check each child's own visibility.
+        const auto visible = [&](int id) { return (GetWindowLongPtrW(GetDlgItem(dialog, id), GWL_STYLE) & WS_VISIBLE) != 0; };
+        Check(visible(IDC_VALUE) == !palette && visible(IDC_PALETTE) == palette, "only the selected value editor is visible");
+        Check((GetWindowTextLengthW(GetDlgItem(dialog, IDC_RANGE)) == 0) == palette, "range hint follows the editor");
+    };
+    checkEditor(false);
     choose(IDC_PARAMETER, 2);
+    checkEditor(true);
     choose(IDC_PALETTE, 1);
+    choose(IDC_PARAMETER, 0);
+    checkEditor(false);
+    wchar_t numericValue[16]{};
+    GetDlgItemTextW(dialog, IDC_VALUE, numericValue, _countof(numericValue));
+    Check(wcscmp(numericValue, L"1.5") == 0, "switching back restores the numeric value");
+    choose(IDC_PARAMETER, 2);
+    checkEditor(true);
+    Check(SendDlgItemMessageW(dialog, IDC_PALETTE, CB_GETCURSEL, 0, 0) == 1, "switching back restores the palette");
     Hr(page->Apply(), "apply named palette");
+    checkEditor(false);
     Hr(effects->GetParameters(ZP_EFFECT_RIBBON, &revision, values, _countof(values), &count), "palette value");
     Check(values[2].value == 1 && values[0].value == 1.5f, "palette preserves tuning");
     choose(IDC_EFFECT, 1);
@@ -157,18 +184,38 @@ void PropertyPageTest(Loaded& loaded) {
               EffectStatus(nextEffects.Get()).requestedQuality == ZP_EFFECT_HIGH, "tuning and palette survive track changes");
     }
     // A host edit that races this page must win intact, including hidden settings.
-    edit(IDC_WIDTH, L"1000");
+    chooseRate(L"30");
     auto host = ZPAudVizDefaultConfiguration();
     host.width = 5000;
     host.height = 2800;
     host.seed = 57;
     Hr(g.control->SetConfiguration(&host), "concurrent host edit");
-    Check(page->Apply() == ZP_E_EFFECT_STALE && GetDlgItemInt(dialog, IDC_WIDTH, nullptr, FALSE) == 5000,
+    Check(page->Apply() == ZP_E_EFFECT_STALE && Status(g.control.Get()).fpsNumerator == host.fpsNumerator,
           "reload uncapped host request after stale edit");
     choose(IDC_LIMIT, 1);
     Hr(page->Apply(), "raise cap without shrinking the requested monitor size");
     Check(Status(g.control.Get()).width == 3840 && EffectStatus(effects.Get()).seed == 57,
           "uncapped source dimensions and host seed preserved");
+    auto checkAppliedRate = [&](const wchar_t* label, unsigned numerator, unsigned denominator) {
+        Hr(page->Apply(), "apply frame rate");
+        const auto output = Status(g.control.Get());
+        Check(output.fpsNumerator == numerator && output.fpsDenominator == denominator, "exact frame rate");
+        checkRateText(label);
+    };
+    chooseRate(L"23.976");
+    checkAppliedRate(L"23.976", 24000, 1001);
+    chooseRate(L"29.97");
+    checkAppliedRate(L"29.97", 30000, 1001);
+    chooseRate(L"30");
+    checkAppliedRate(L"30", 30, 1);
+    auto typeRate = [&](const wchar_t* text) {
+        edit(IDC_RATE, text);
+        SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(IDC_RATE, CBN_EDITCHANGE), reinterpret_cast<LPARAM>(GetDlgItem(dialog, IDC_RATE)));
+    };
+    typeRate(L"60000/1001");
+    checkAppliedRate(L"59.94", 60000, 1001);
+    typeRate(L"2997/100");
+    checkAppliedRate(L"2997/100", 2997, 100);
     Hr(page->Deactivate(), "deactivate");
     Hr(page->SetObjects(0, nullptr), "disconnect");
     Hr(page->SetPageSite(nullptr), "detach site");

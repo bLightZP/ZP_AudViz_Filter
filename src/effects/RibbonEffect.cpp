@@ -8,12 +8,23 @@ namespace zp::effects {
 RibbonEffect::RibbonEffect(Context context, const Request& request) noexcept
     : context_(context), resources_(context, Find(ZP_EFFECT_RIBBON)->profiles[request.quality].gpuBytes),
       initial_(request) {
-    const auto& p = Find(ZP_EFFECT_RIBBON)->profiles[request.quality];
-    const auto scale =
-        std::min({0.5, (context.width >= context.height ? double(p.width) : double(p.height)) / context.width,
-                  (context.width >= context.height ? double(p.height) : double(p.width)) / context.height});
-    width_ = std::max(1u, static_cast<unsigned>(context.width * scale));
-    height_ = std::max(1u, static_cast<unsigned>(context.height * scale));
+    ResizeOutput(context.width, context.height);
+}
+HRESULT RibbonEffect::ResizeOutput(unsigned width, unsigned height) noexcept {
+    const auto& p = Find(ZP_EFFECT_RIBBON)->profiles[initial_.quality];
+    const auto scale = std::min({0.5, double(width >= height ? p.width : p.height) / width,
+                                 double(width >= height ? p.height : p.width) / height});
+    const OutputSize size{std::max(1u, unsigned(width * scale)), std::max(1u, unsigned(height * scale))};
+    if (flow_[current_].texture) {
+        auto hr = resources_.ResizeFeedback({&flow_[current_], &flow_[1 - current_], &bloom_[0], &bloom_[1]},
+                                            {width_, height_}, size, sampler_.Get());
+        if (FAILED(hr)) return hr;
+    }
+    context_.width = width;
+    context_.height = height;
+    width_ = size.width;
+    height_ = size.height;
+    return S_OK;
 }
 HRESULT RibbonEffect::PrepareStep() noexcept {
     HRESULT hr = S_OK;

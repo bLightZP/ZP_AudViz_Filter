@@ -32,7 +32,7 @@ struct Instance {
     projectm_handle engine{};
     unsigned width{}, height{};
     int64_t origin{}, previous{};
-    bool rendered{}, presetFailed{};
+    bool rendered{}, presetFailed{}, resized{};
     std::string preset;
     std::vector<uint8_t> pixels;
 
@@ -76,12 +76,12 @@ struct Instance {
         projectm_load_preset_data(engine, preset.c_str(), false);
         return presetFailed ? HRESULT_FROM_WIN32(ERROR_INVALID_DATA) : S_OK;
     }
-    bool MakeTarget(GLuint& targetTexture, GLuint& targetFbo, bool opaque = false) {
+    bool MakeTarget(GLuint& targetTexture, GLuint& targetFbo, unsigned w, unsigned h, bool opaque = false) {
         glGenTextures(1, &targetTexture);
         glBindTexture(GL_TEXTURE_2D, targetTexture);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexImage2D(GL_TEXTURE_2D, 0, opaque ? GL_RGB8 : GL_RGBA8, width, height, 0, GL_RGBA,
+        glTexImage2D(GL_TEXTURE_2D, 0, opaque ? GL_RGB8 : GL_RGBA8, w, h, 0, GL_RGBA,
                      GL_UNSIGNED_BYTE, nullptr);
         glGenFramebuffers(1, &targetFbo);
         glBindFramebuffer(GL_FRAMEBUFFER, targetFbo);
@@ -129,7 +129,7 @@ struct Instance {
             if (!glewReady)
                 return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
         }
-        if (!MakeTarget(texture, fbo) || !MakeTarget(topTexture, topFbo, true))
+        if (!MakeTarget(texture, fbo, width, height) || !MakeTarget(topTexture, topFbo, width, height, true))
             return E_FAIL;
         return LoadEngine();
     }
@@ -160,7 +160,7 @@ int32_t __cdecl Render(void* handle, int64_t pts, uint32_t reset, const float* p
         return E_POINTER;
     auto& s = *static_cast<Instance*>(handle);
     try {
-        if (!s.rendered || pts != s.previous || reset) {
+        if (!s.rendered || pts != s.previous || reset || s.resized) {
             RestoreContext restore;
             if (!wglMakeCurrent(s.dc, s.rc))
                 return E_FAIL;
@@ -174,7 +174,8 @@ int32_t __cdecl Render(void* handle, int64_t pts, uint32_t reset, const float* p
                 s.origin = pts;
             mediaSeconds = (double(pts) - s.origin) / 10000000.0;
             destination = s.fbo;
-            projectm_pcm_add_float(s.engine, pcm, ZP_PROJECTM_FRAMES, PROJECTM_STEREO);
+            if (!s.rendered || pts != s.previous)
+                projectm_pcm_add_float(s.engine, pcm, ZP_PROJECTM_FRAMES, PROJECTM_STEREO);
             projectm_opengl_render_frame(s.engine);
             if (s.presetFailed)
                 return E_FAIL;
@@ -192,6 +193,7 @@ int32_t __cdecl Render(void* handle, int64_t pts, uint32_t reset, const float* p
             glReadPixels(0, 0, s.width, s.height, GL_BGRA, GL_UNSIGNED_BYTE, s.pixels.data());
             if (glGetError() != GL_NO_ERROR)
                 return E_FAIL;
+            s.resized = false;
             s.previous = pts;
             s.rendered = true;
         }
@@ -223,4 +225,36 @@ extern "C" __declspec(dllexport) int32_t __cdecl ZpProjectMGetApi(uint32_t versi
         return E_INVALIDARG;
     *api = {Create, Render, Destroy};
     return S_OK;
+}
+
+// Optional extension. Preserve the preset, its feedback and the media-clock origin.
+extern "C" __declspec(dllexport) int32_t __cdecl ZpProjectMResize(void* handle, uint32_t w, uint32_t h) {
+    if (!handle || !w || !h || w > 8192 || h > 8192) return E_INVALIDARG;
+    auto& s = *static_cast<Instance*>(handle);
+    if (s.width == w && s.height == h) return S_OK;
+    try {
+        std::vector<uint8_t> pixels(size_t(w) * h * 4);
+        RestoreContext restore;
+        if (!wglMakeCurrent(s.dc, s.rc)) return E_FAIL;
+        GLuint textures[2]{}, fbos[2]{};
+        const bool ready = s.MakeTarget(textures[0], fbos[0], w, h) &&
+                           s.MakeTarget(textures[1], fbos[1], w, h, true);
+        if (ready) {
+            std::swap(s.texture, textures[0]);
+            std::swap(s.topTexture, textures[1]);
+            std::swap(s.fbo, fbos[0]);
+            std::swap(s.topFbo, fbos[1]);
+            destination = s.fbo;
+            projectm_set_window_size(s.engine, w, h);
+            s.pixels.swap(pixels);
+            s.width = w;
+            s.height = h;
+            s.resized = true;
+        }
+        glDeleteFramebuffers(2, fbos);
+        glDeleteTextures(2, textures);
+        return ready ? S_OK : E_FAIL;
+    } catch (...) {
+        return E_OUTOFMEMORY;
+    }
 }
