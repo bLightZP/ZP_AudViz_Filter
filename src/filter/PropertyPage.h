@@ -1,0 +1,25 @@
+#pragma once
+#include <ocidl.h>
+#include "ZPAudViz.h"
+#include "effects/State.h"
+
+namespace zp {
+// DirectShow's widely implemented extension for creating unregistered pages.
+MIDL_INTERFACE("03481710-D73E-4674-839F-03EDE2D60ED8") ISpecifyPropertyPages2 : public ISpecifyPropertyPages {
+    virtual HRESULT STDMETHODCALLTYPE CreatePage(REFGUID clsid, IPropertyPage** page) = 0;
+};
+
+struct PageSettings {
+    ZPAudVizConfiguration output{};
+    effects::Request effect{};
+    bool reconnect{};
+};
+effects::Tuning ReadEffectTuning(unsigned id) noexcept;
+
+// Private connection between two objects in this DLL. Keep both host v1 vtables frozen.
+MIDL_INTERFACE("B390E2E5-FAD1-411F-B9FA-CFA2B25F993B") IPageSettings : public IUnknown {
+    virtual HRESULT STDMETHODCALLTYPE ReadPageSettings(PageSettings* settings) = 0;
+    virtual HRESULT STDMETHODCALLTYPE ApplyPageSettings(const PageSettings& baseline, const PageSettings& edits) = 0;
+};
+HRESULT MakePropertyPage(REFIID iid, void** result) noexcept;
+}

@@ -1,0 +1,11 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    { "name": "base", "hidden": true, "generator": "Ninja", "binaryDir": "${sourceDir}/out/${presetName}", "cacheVariables": { "CMAKE_EXPORT_COMPILE_COMMANDS": true } },
+    { "name": "x86-debug", "inherits": "base", "architecture": { "value": "x86", "strategy": "external" }, "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "ZP_EXPECTED_BITS": "32" } },
+    { "name": "x86-release", "inherits": "x86-debug", "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" } },
+    { "name": "x64-debug", "inherits": "base", "architecture": { "value": "x64", "strategy": "external" }, "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "ZP_EXPECTED_BITS": "64" } },
+    { "name": "x64-release", "inherits": "x64-debug", "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" } }
+  ]
+}

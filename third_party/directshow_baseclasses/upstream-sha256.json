@@ -1,0 +1,186 @@
+[
+  {
+    "file": "amextra.h",
+    "sha256": "82c7c638c2cfc9a272af79945c20f0b2e385aeaab7330905e2ac4fe10d5fadc6"
+  },
+  {
+    "file": "amfilter.cpp",
+    "sha256": "3f8713fcd4992938142f09eec39a2075290c5bd38b1191041736c1082b237236"
+  },
+  {
+    "file": "amfilter.h",
+    "sha256": "369bad3f8dc21a78de76989265d799937499c4478cd7021066324c69be9bf093"
+  },
+  {
+    "file": "amvideo.cpp",
+    "sha256": "220471d033f1cb7ca378e5a87c6ad3af89a09e64f0bba2e1ce69001dabd59c30"
+  },
+  {
+    "file": "arithutil.cpp",
+    "sha256": "e0a3e011a139a04b3029012d4a7496e15b882d2bc6fe85a50b7bacca22f10b46"
+  },
+  {
+    "file": "cache.h",
+    "sha256": "257b9cb959d3a0e7b96b2c0280d7581da5c2fb36075c10c580e58dd59b63f197"
+  },
+  {
+    "file": "checkbmi.h",
+    "sha256": "1cc1e34c1100ef498170e99c1c20611cbc43e0d9e115f77943557e500babe2ce"
+  },
+  {
+    "file": "combase.cpp",
+    "sha256": "689434b48d9835c4f1372aeb015b2249c430a6d3562b8a789f991a3c0c23a542"
+  },
+  {
+    "file": "combase.h",
+    "sha256": "d2ecada237b63b2a9855b240c8a50b937fda9be5e93cff65c519953addc58f34"
+  },
+  {
+    "file": "cprop.h",
+    "sha256": "9accdda8c79459f78e5a2a65e8f3ebbbfa6a0e2f410399defecb2c9de6b0244c"
+  },
+  {
+    "file": "ctlutil.h",
+    "sha256": "2f0188b624aeb02f839f54344252ab6a9cff521490335fdb1f63d3e5c15d125c"
+  },
+  {
+    "file": "ddmm.h",
+    "sha256": "2317ef120c1e7a6caabba6e83ad4dae437c1e6d9fff1acfff8b7b8129568b734"
+  },
+  {
+    "file": "dllsetup.h",
+    "sha256": "0ab1057a25fe434b797211f7f8ed938867336ad8f4254bf64920e5be4a923a44"
+  },
+  {
+    "file": "dxmperf.h",
+    "sha256": "f8be4e1f3f6d7b958de7148f9ba514e574a314c832291d2d129bd45ed7a16d6c"
+  },
+  {
+    "file": "fourcc.h",
+    "sha256": "be08801b00b2a24c6abc6e9752a624cbaccd926c4486208e1f773df1f948d315"
+  },
+  {
+    "file": "LICENSE",
+    "sha256": "3645a237b872306e4955bc2ce75783537bd7123bcb57332f8819e4cfbcf50b45"
+  },
+  {
+    "file": "measure.h",
+    "sha256": "2d414139fd2e36996d30350d881a1fb5480bed5e79dd9138dea4132d76475b64"
+  },
+  {
+    "file": "msgthrd.h",
+    "sha256": "29d76c9ebc9bc8805d069a043dae375645561aaecd322e947dc43855c727530f"
+  },
+  {
+    "file": "mtype.cpp",
+    "sha256": "c6848a1b6a5f46125e3bb8b92f669e20bb78606959a3b57cd3263558ba875300"
+  },
+  {
+    "file": "mtype.h",
+    "sha256": "5aeb6f3605887be3073565c8e53ab9720d9e32e70556988ef2638f46361768ad"
+  },
+  {
+    "file": "outputq.h",
+    "sha256": "baf4c30b139ee0044e85361f7bd43fc8512f123bb5795a05d7892eb605536744"
+  },
+  {
+    "file": "perflog.h",
+    "sha256": "8f70939ca64f3ce3db8240404e9cbb167e8254fb4726189114817a10887dcfc8"
+  },
+  {
+    "file": "perfstruct.h",
+    "sha256": "a966f92a93b8afe17cae00fdc30c2ad4cf2c0649adc2f583a0f7c4c2fd2cd02c"
+  },
+  {
+    "file": "pstream.h",
+    "sha256": "75ee46de3180a7b6068de6c54176c2fc327a6454453269ea0973b20954aa6694"
+  },
+  {
+    "file": "pullpin.h",
+    "sha256": "9e4a74a0c67fde1bef93fc41d937ce09ebf430c10b82c27e9e8ecd47988f9876"
+  },
+  {
+    "file": "refclock.h",
+    "sha256": "3e3ba94407c51a1fe95255977301cb4e783817f2a5f6796c9db3125350c8c66e"
+  },
+  {
+    "file": "reftime.h",
+    "sha256": "dda8ce17126c1f7c6f9fa6ad64586b7f74922281b7879cf2dc3fe4b8fb5700b9"
+  },
+  {
+    "file": "renbase.h",
+    "sha256": "3dc24dd8818c707d1c76319f7b87117714c4f759a6869461c7a6b8c77d22d186"
+  },
+  {
+    "file": "schedule.h",
+    "sha256": "3cfc854d97fba4070bdfd55d6646ae0bb0f1d3bc70739e1f575600e471ca4041"
+  },
+  {
+    "file": "seekpt.h",
+    "sha256": "54f3035383f27d5e67ea0c28957328f05bf46f48c396132ad1f7645b6b1de49e"
+  },
+  {
+    "file": "source.h",
+    "sha256": "f8b2cb964f9e8625316be0fb564debe2f8ef3762853ea0b17bf83d83a2aaf958"
+  },
+  {
+    "file": "streams.h",
+    "sha256": "b79a6db79e68017abc7e774a3aa9bd6bfa43bbceec5050b35b54c1537ca1154d"
+  },
+  {
+    "file": "strmctl.h",
+    "sha256": "1d3de17a85434c5ddc15e2214882587ebb1adcada18ae50b811a32cfeadaae4c"
+  },
+  {
+    "file": "sysclock.h",
+    "sha256": "a4731c223e417b3eeeff121b05720c2cb55fd8a3f8292e3633f1e574f046b424"
+  },
+  {
+    "file": "transfrm.h",
+    "sha256": "6e21be4d51a4024c5ea6058d1b3366d5fcad0c8efb01a9fd81e9f9d7c3a14394"
+  },
+  {
+    "file": "transip.h",
+    "sha256": "d238e3e2308870f828019d421efafab86be7dfea91fb051b10f9689f6393e3ba"
+  },
+  {
+    "file": "videoctl.h",
+    "sha256": "5a19ae2ed9297002ca288a22ba27d84d1a1f250f467ccb1bca12fa5d855f1704"
+  },
+  {
+    "file": "vtrans.h",
+    "sha256": "00053fb4713e8449d4888bc3b08cb908503e73c66ab754e55ef2a9bc653bc1a5"
+  },
+  {
+    "file": "winctrl.h",
+    "sha256": "876cc70c3f195f2c63883f20383f20a3cfc2777785d25e733c9dfcd337ac7314"
+  },
+  {
+    "file": "winutil.h",
+    "sha256": "86b441f420be585d5e003ce8023b9dbd931b8fb9b1de09fed4ceb2e88d5c9628"
+  },
+  {
+    "file": "wxdebug.cpp",
+    "sha256": "7bf88421411df03f281ddee638c7c1061cd496326b1823bd049db27c7bf4cc30"
+  },
+  {
+    "file": "wxdebug.h",
+    "sha256": "653808172c0c03e21c0dbf68182af34cc0216ff786fede91335117c30260ece0"
+  },
+  {
+    "file": "wxlist.cpp",
+    "sha256": "0ded49ca55a9e5fa6897fa9cbd288555e0af30c969e2f2ea5a2bf67dc8c2586c"
+  },
+  {
+    "file": "wxlist.h",
+    "sha256": "5d6305a25f44a238b6d358ba2c0c40f469fec08b250c087be2b4ae837f33e634"
+  },
+  {
+    "file": "wxutil.cpp",
+    "sha256": "f28e227a73b0b01055f7c453a2ddb981af0ebd5880387b0aa7afd48559980cb8"
+  },
+  {
+    "file": "wxutil.h",
+    "sha256": "06bcb8348fe9cb5f1f29e59f4a2b7208f42ee569273fa9e5e8f4b9785489b4fa"
+  }
+]

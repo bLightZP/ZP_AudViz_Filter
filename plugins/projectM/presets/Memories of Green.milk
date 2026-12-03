@@ -1,0 +1,52 @@
+MILKDROP_PRESET_VERSION=201
+PSVERSION_WARP=0
+PSVERSION_COMP=2
+[preset00]
+// Memories of Green - ZP AudViz's independent audio-reactive port.
+// Geometry from "Memories of green" by Mårten Rånge (mrange), CC0-1.0.
+// https://github.com/mrange/windows-terminal-shader-gallery/tree/46c900b4820cadb2b46546f74f17ba20bf43b56e/gallery/memories-of-green
+// The MilkDrop equations, color treatment and audio mapping in this port are also CC0-1.0.
+// https://creativecommons.org/publicdomain/zero/1.0/
+// Bass bends the cross section of a folded crystal. High frequencies ignite its fine edges.
+// The composite generates every pixel directly. Silence leaves the emerald structure in motion.
+fRating=4
+fDecay=0
+fWaveAlpha=0
+warp=0
+zoom=1
+// Limit the analysis bands so that louder masters retain visible detail.
+per_frame_1=q1=min(1.5,bass);q2=min(1.5,treb);q3=min(1.5,mid);
+comp_1=`shader_body {
+comp_2=`float2 p = (2*uv-1)*float2(texsize.x/texsize.y,1); p.x += 0.24*sin(2.6*p.y+0.24*time); p.y += 0.18*cos(1.7*p.x-0.19*time);
+comp_3=`float aperture = 0.90 + 0.08*cos(0.13*time);
+comp_4=`float3 v = float3(2.35*p/aperture + float2(0.37,0.24), 0.41 + 0.060*q1);
+comp_5=`float a = 0.63 + 0.10*time + 0.09*q1; float b = 1.12 + 0.123*time;
+comp_6=`v.xz = float2(cos(a)*v.x-sin(a)*v.z, sin(a)*v.x+cos(a)*v.z);
+comp_7=`v.yz = float2(cos(b)*v.y-sin(b)*v.z, sin(b)*v.y+cos(b)*v.z);
+comp_8=`// Five periodic folds and sphere inversions evaluate Rånge's Apollonian distance.
+comp_9=`float scale = 1.0;
+comp_10=`for (int i=0;i<5;i++) {
+comp_11=`  v = 2*frac(v*0.5+0.5)-1;
+comp_12=`  float inversion = 1.0/(aperture*max(dot(v,v),0.000001));
+comp_13=`  v *= inversion; scale *= inversion;
+comp_14=`}
+comp_15=`float3 cell = abs(v/scale);
+comp_16=`float dist = 1.55*aperture*min(length(cell.xy),cell.z);
+comp_17=`// A pixel-width core, a broad phosphor bloom and warm highlights on treble.
+comp_18=`float pixel = 1.7*texsize.w; float core = exp2(-dist/(pixel+0.0012));
+comp_19=`float bloom = exp2(-dist/(0.055+0.008*q3));
+comp_20=`float band = 0.5+0.5*cos(5.7*p.y-3.1*p.x+0.22*time+1.4*q3);
+comp_21=`float3 vapor = lerp(float3(0.012,0.20,0.12),float3(0.012,0.13,0.30),band);
+comp_22=`float3 edge = lerp(float3(0.14,1.24,0.66),float3(0.38,0.96,1.32),band);
+comp_23=`edge += float3(0.95,0.22,0.025)*q2*(0.3+0.7*band);
+comp_24=`// Two colored shells reveal the curved surfaces between the brightest wires.
+comp_25=`float shell = exp2(-abs(dist-0.029)/(0.003+pixel)) + 0.55*exp2(-abs(dist-0.071)/(0.005+pixel));
+comp_26=`float3 glass = lerp(float3(0.08,0.64,0.37),float3(0.30,0.14,0.65),band);
+comp_27=`float3 light = float3(0.009,0.025,0.040) + bloom*vapor + core*edge + 0.48*shell*glass;
+comp_28=`// Interference fringes fill the broad facets between wires. Preserve the dark troughs.
+comp_29=`float phase = 30*sqrt(max(dist,0.0)) + 0.8*sin(1.8*p.y+0.21*time) + 0.36*q1;
+comp_30=`float fringe = 0.5+0.5*cos(phase);
+comp_31=`float3 film = lerp(float3(0.032,0.28,0.23),float3(0.28,0.075,0.30),band);
+comp_32=`light += film*(0.18*fringe + 0.82*pow(fringe,5)) + float3(0.075,0.13,0.22)*pow(0.5+0.5*cos(phase+1.1),9);
+comp_33=`ret = tanh(1.7*light);
+comp_34=`}

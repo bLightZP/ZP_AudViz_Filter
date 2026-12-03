@@ -1,0 +1,35 @@
+# ZP AudViz Filter
+
+ZP AudViz is a Windows DirectShow filter that turns audio into a synchronized video visualization. It passes the original audio samples to the audio renderer. Supported PCM and floating-point formats drive the visuals directly. With unsupported audio formats, playback continues with a synthetic visualization.
+
+## Using the filter
+
+Run `ZPAudViz-Setup.exe` to install the filter, its property page and effects. Setup defaults to `Program Files\ZP AudViz` and registers the filter for all users. On 64-bit Windows it registers both the x86 and x64 builds. Open the filter’s **Properties** in the host to select an effect, adjust its controls or change the output size and frame rate. **Apply** saves the settings across tracks.
+
+DirectShow players include MPC-HC, MPC-BE and Zoom Player. To integrate the visualization, a host creates `CLSID_ZPAudViz` as an `IBaseFilter`, routes audio through the filter and connects its video output to a video renderer. The host controls graph construction and presentation. [Filter and pin contract](docs/Contract.md) · [Effect control API](docs/EffectControl.md) · [Delphi bindings](interop/delphi/README.md)
+
+## Effects
+
+- **Stereo Ribbon** is built into the filter. The installer includes 15 additional HLSL effects. Place custom scripts in `VizEffects` beside the filter DLL. The filter compiles them in the background and caches the bytecode. [Effect library](docs/NativeLibrary.md) · [Creating effects](VizEffects/Creating%20effects.md)
+- **projectM** adds MilkDrop preset support and ships with *Resonant Tide* and *Memories of Green*. Place additional presets in `Plugins\projectM\presets`. [Plugin setup and requirements](plugins/projectM/README.md)
+
+## Building on Windows
+
+Install Visual Studio with the C++ desktop workload, CMake, Ninja and a Windows SDK that includes `fxc.exe`. The project builds with MSVC and C++17. The source archives for the optional projectM plugin are included in the checkout.
+
+```powershell
+.\Build.ps1 -Architecture all -Configuration Release -SkipTests
+.\tools\Test-Headless.ps1 -Architecture all -Configuration Release
+```
+
+The build produces `out\x86-release\ZPAudViz.dll` and `out\x64-release\ZPAudViz.dll`, with effects and the matching projectM plugin alongside each DLL. The graphics tests use a D3D11-capable adapter. For the setup executable, install NSIS 3 and run the packaging script after building both architectures.
+
+```powershell
+.\installer\Build-Installer.ps1
+```
+
+The installer is written to `out\ZPAudViz-Setup.exe`.
+
+## Licensing
+
+The filter is distributed under the Mozilla Public License 2.0. The projectM plugin, bundled presets and third-party components carry their own license notices. [Filter license](LICENSE) · [Plugin license](plugins/projectM/LICENSE) · [Preset licenses](plugins/projectM/Preset-Licenses.txt) · [Third-party notices](third_party/README.md)

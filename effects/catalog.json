@@ -1,0 +1,1915 @@
+{
+  "schemaVersion": 1,
+  "catalogRevision": 12,
+  "baselineCommit": "9dd2348cbf86150050a93425cda4e32e0d6df74e",
+  "qualification": "Full-frame collection. New effects have fresh IDs. Existing selections retain their identities.",
+  "effects": [
+    {
+      "id": 1,
+      "key": "RIBBON",
+      "name": "Stereo Ribbon",
+      "family": 0,
+      "revision": 5,
+      "ready": true,
+      "stateful": true,
+      "composition": "A double helix of woven stereo ribbons winds past all four edges. Bass plucks propagate across successive turns.",
+      "parameters": [
+        {
+          "id": 1,
+          "name": "Energy",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0,
+          "maximum": 4,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 2,
+          "name": "Palette phase",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": -1,
+          "maximum": 1,
+          "step": 0.01,
+          "initial": 0,
+          "enumCount": 0
+        },
+        {
+          "id": 3,
+          "name": "Palette",
+          "type": 1,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0,
+          "maximum": 2,
+          "step": 1,
+          "initial": 0,
+          "enumCount": 3
+        }
+      ],
+      "paletteParameter": 3,
+      "palettes": [
+        "Ocean and amber",
+        "Violet pearl",
+        "Rose gold"
+      ],
+      "profiles": [
+        {
+          "width": 640,
+          "height": 360,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 8388608,
+          "cpuBytes": 16777216
+        },
+        {
+          "width": 960,
+          "height": 540,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 18874368,
+          "cpuBytes": 16777216
+        },
+        {
+          "width": 1280,
+          "height": 720,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 33554432,
+          "cpuBytes": 16777216
+        }
+      ],
+      "shaders": [
+        {
+          "file": "shaders/RibbonScene.hlsl",
+          "entry": "vs_main",
+          "profile": "vs_5_0",
+          "symbol": "scene_vs",
+          "role": "vs"
+        },
+        {
+          "file": "shaders/RibbonScene.hlsl",
+          "entry": "flow_main",
+          "profile": "ps_5_0",
+          "symbol": "scene_flow",
+          "role": "flow"
+        },
+        {
+          "file": "shaders/RibbonScene.hlsl",
+          "entry": "blur_main",
+          "profile": "ps_5_0",
+          "symbol": "scene_blur",
+          "role": "blur"
+        },
+        {
+          "file": "shaders/RibbonScene.hlsl",
+          "entry": "compose_main",
+          "profile": "ps_5_0",
+          "symbol": "scene_compose",
+          "role": "compose"
+        }
+      ],
+      "audioMapping": "Left and right waveforms bend separate threads. Bass spreads them and launches a pluck, mids reshape the weave and treble travels along each rim."
+    },
+    {
+      "id": 1117,
+      "key": "N117",
+      "name": "Liquid Chrome",
+      "family": 8,
+      "revision": 1,
+      "ready": true,
+      "stateful": true,
+      "composition": "Polished liquid buckles into ribbons of reflected ultramarine, amber and ivory. A travelling stereo wave deposits fresh color into the moving surface.",
+      "audioMapping": "Bass folds the metal, midrange drives the warp, and treble etches the fine surface ridges.",
+      "technique": "Native-resolution composition over a separately advected HDR light history.",
+      "parameters": [
+        {
+          "id": 1,
+          "name": "Scale",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.7,
+          "maximum": 1.4,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 2,
+          "name": "Afterimage",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.25,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 0.95,
+          "enumCount": 0
+        },
+        {
+          "id": 3,
+          "name": "Emission",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.5,
+          "maximum": 1.8,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 4,
+          "name": "Palette",
+          "type": 1,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0,
+          "maximum": 2,
+          "step": 1,
+          "initial": 0,
+          "enumCount": 3
+        }
+      ],
+      "paletteParameter": 4,
+      "palettes": [
+        "Cobalt furnace",
+        "Ultraviolet",
+        "Verdigris"
+      ],
+      "profiles": [
+        {
+          "width": 640,
+          "height": 360,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 1,
+          "gpuBytes": 50331648,
+          "cpuBytes": 16777216
+        },
+        {
+          "width": 1024,
+          "height": 576,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 1,
+          "gpuBytes": 50331648,
+          "cpuBytes": 16777216
+        },
+        {
+          "width": 1600,
+          "height": 900,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 1,
+          "gpuBytes": 50331648,
+          "cpuBytes": 16777216
+        }
+      ],
+      "shaders": [
+        {
+          "file": "VizEffects/LiquidChrome.hlsl",
+          "entry": "vs_main",
+          "profile": "vs_5_0",
+          "symbol": "n117_vs",
+          "role": "vs"
+        },
+        {
+          "file": "VizEffects/LiquidChrome.hlsl",
+          "entry": "ps_main",
+          "profile": "ps_5_0",
+          "symbol": "n117_compose",
+          "role": "compose"
+        },
+        {
+          "file": "VizEffects/LiquidChrome.hlsl",
+          "entry": "update_ps",
+          "profile": "ps_5_0",
+          "symbol": "n117_advect",
+          "role": "advect"
+        }
+      ]
+    },
+    {
+      "id": 1118,
+      "key": "N118",
+      "name": "Endless Brocade",
+      "family": 8,
+      "revision": 1,
+      "ready": true,
+      "stateful": false,
+      "composition": "A peacock-feather brocade passes through two optical vanishing points in an endless spiral of jade, lapis and brass.",
+      "audioMapping": "Bass shifts the weave and opens feather edges, mids bend the quills and treble runs gold down the eyes.",
+      "technique": "Native-resolution analytic composition.",
+      "parameters": [
+        {
+          "id": 1,
+          "name": "Scale",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.7,
+          "maximum": 1.4,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 2,
+          "name": "Weave density",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.25,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 0.95,
+          "enumCount": 0
+        },
+        {
+          "id": 3,
+          "name": "Emission",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.5,
+          "maximum": 1.8,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 4,
+          "name": "Palette",
+          "type": 1,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0,
+          "maximum": 2,
+          "step": 1,
+          "initial": 0,
+          "enumCount": 3
+        }
+      ],
+      "paletteParameter": 4,
+      "palettes": [
+        "Peacock brass",
+        "Orchid enamel",
+        "Copper silk"
+      ],
+      "profiles": [
+        {
+          "width": 0,
+          "height": 0,
+          "raySteps": 40,
+          "iterations": 12,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 134217728,
+          "cpuBytes": 1048576
+        },
+        {
+          "width": 0,
+          "height": 0,
+          "raySteps": 56,
+          "iterations": 16,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 134217728,
+          "cpuBytes": 1048576
+        },
+        {
+          "width": 0,
+          "height": 0,
+          "raySteps": 72,
+          "iterations": 20,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 134217728,
+          "cpuBytes": 1048576
+        }
+      ],
+      "shaders": [
+        {
+          "file": "VizEffects/EndlessBrocade.hlsl",
+          "entry": "vs_main",
+          "profile": "vs_5_0",
+          "symbol": "n118_vs",
+          "role": "vs"
+        },
+        {
+          "file": "VizEffects/EndlessBrocade.hlsl",
+          "entry": "ps_main",
+          "profile": "ps_5_0",
+          "symbol": "n118_compose",
+          "role": "compose"
+        }
+      ]
+    },
+    {
+      "id": 1119,
+      "key": "N119",
+      "name": "Basalt Choir",
+      "family": 8,
+      "revision": 1,
+      "ready": true,
+      "stateful": false,
+      "composition": "An oblique tracking shot passes over interlocking ceramic organ stops. The raised columns occlude one another and reveal recessed windows.",
+      "audioMapping": "Individual spectrum bins raise columns, midrange lights windows, and treble picks out brass rivets.",
+      "technique": "Native-resolution analytic composition.",
+      "parameters": [
+        {
+          "id": 1,
+          "name": "Scale",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.7,
+          "maximum": 1.4,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 2,
+          "name": "Column relief",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.25,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 0.95,
+          "enumCount": 0
+        },
+        {
+          "id": 3,
+          "name": "Emission",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.5,
+          "maximum": 1.8,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 4,
+          "name": "Palette",
+          "type": 1,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0,
+          "maximum": 2,
+          "step": 1,
+          "initial": 0,
+          "enumCount": 3
+        }
+      ],
+      "paletteParameter": 4,
+      "palettes": [
+        "Ivory and carmine",
+        "Amethyst",
+        "Copper patina"
+      ],
+      "profiles": [
+        {
+          "width": 0,
+          "height": 0,
+          "raySteps": 40,
+          "iterations": 12,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 134217728,
+          "cpuBytes": 1048576
+        },
+        {
+          "width": 0,
+          "height": 0,
+          "raySteps": 56,
+          "iterations": 16,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 134217728,
+          "cpuBytes": 1048576
+        },
+        {
+          "width": 0,
+          "height": 0,
+          "raySteps": 72,
+          "iterations": 20,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 134217728,
+          "cpuBytes": 1048576
+        }
+      ],
+      "shaders": [
+        {
+          "file": "VizEffects/BasaltChoir.hlsl",
+          "entry": "vs_main",
+          "profile": "vs_5_0",
+          "symbol": "n119_vs",
+          "role": "vs"
+        },
+        {
+          "file": "VizEffects/BasaltChoir.hlsl",
+          "entry": "ps_main",
+          "profile": "ps_5_0",
+          "symbol": "n119_compose",
+          "role": "compose"
+        }
+      ]
+    },
+    {
+      "id": 1033,
+      "key": "N33",
+      "name": "Mycelium Dream",
+      "family": 1,
+      "revision": 4,
+      "ready": true,
+      "stateful": false,
+      "composition": "Three luminous caps rise above an interwoven mycelial network carrying pulses between the stems.",
+      "audioMapping": "Bass swells the caps and sends sap up the stems, mids excite the gills and treble catches pores and spores.",
+      "technique": "Three depth-ordered analytic cap and stem surfaces with projected gills.",
+      "parameters": [
+        {
+          "id": 1,
+          "name": "Form scale",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.2,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 2,
+          "name": "Detail variation",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.2,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 3,
+          "name": "Radiance",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.2,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 4,
+          "name": "Palette",
+          "type": 1,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0,
+          "maximum": 2,
+          "step": 1,
+          "initial": 0,
+          "enumCount": 3
+        }
+      ],
+      "paletteParameter": 4,
+      "palettes": [
+        "Iridescent dream",
+        "Solar amber",
+        "Violet pearl"
+      ],
+      "profiles": [
+        {
+          "width": 0,
+          "height": 0,
+          "raySteps": 40,
+          "iterations": 12,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 134217728,
+          "cpuBytes": 1048576
+        },
+        {
+          "width": 0,
+          "height": 0,
+          "raySteps": 56,
+          "iterations": 16,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 134217728,
+          "cpuBytes": 1048576
+        },
+        {
+          "width": 0,
+          "height": 0,
+          "raySteps": 72,
+          "iterations": 20,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 134217728,
+          "cpuBytes": 1048576
+        }
+      ],
+      "shaders": [
+        {
+          "file": "VizEffects/MyceliumDream.hlsl",
+          "entry": "vs_main",
+          "profile": "vs_5_0",
+          "symbol": "n33_vs",
+          "role": "vs"
+        },
+        {
+          "file": "VizEffects/MyceliumDream.hlsl",
+          "entry": "ps_main",
+          "profile": "ps_5_0",
+          "symbol": "n33_compose",
+          "role": "compose"
+        }
+      ]
+    },
+    {
+      "id": 1034,
+      "key": "N34",
+      "name": "Solar Furnace",
+      "family": 1,
+      "revision": 4,
+      "ready": true,
+      "stateful": true,
+      "composition": "Rolling cells of flame merge above a full-width convecting plasma bed and throw sparks into a red corona.",
+      "audioMapping": "Bass expels gas from the burner, mids shear the plume sideways and high frequencies light its seams and sparks.",
+      "technique": "Advected flow field with analytic emission, hot seams and sparsely sampled embers.",
+      "parameters": [
+        {
+          "id": 1,
+          "name": "Form scale",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.2,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 2,
+          "name": "Detail variation",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.2,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 3,
+          "name": "Radiance",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.2,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 4,
+          "name": "Palette",
+          "type": 1,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0,
+          "maximum": 2,
+          "step": 1,
+          "initial": 0,
+          "enumCount": 3
+        }
+      ],
+      "paletteParameter": 4,
+      "palettes": [
+        "Iridescent dream",
+        "Solar amber",
+        "Violet pearl"
+      ],
+      "profiles": [
+        {
+          "width": 480,
+          "height": 270,
+          "raySteps": 40,
+          "iterations": 12,
+          "particles": 0,
+          "substeps": 1,
+          "gpuBytes": 33554432,
+          "cpuBytes": 1048576
+        },
+        {
+          "width": 800,
+          "height": 450,
+          "raySteps": 56,
+          "iterations": 16,
+          "particles": 0,
+          "substeps": 1,
+          "gpuBytes": 33554432,
+          "cpuBytes": 1048576
+        },
+        {
+          "width": 1280,
+          "height": 720,
+          "raySteps": 72,
+          "iterations": 20,
+          "particles": 0,
+          "substeps": 1,
+          "gpuBytes": 33554432,
+          "cpuBytes": 1048576
+        }
+      ],
+      "shaders": [
+        {
+          "file": "VizEffects/SolarFurnace.hlsl",
+          "entry": "vs_main",
+          "profile": "vs_5_0",
+          "symbol": "n34_vs",
+          "role": "vs"
+        },
+        {
+          "file": "VizEffects/SolarFurnace.hlsl",
+          "entry": "ps_main",
+          "profile": "ps_5_0",
+          "symbol": "n34_compose",
+          "role": "compose"
+        },
+        {
+          "file": "VizEffects/SolarFurnace.hlsl",
+          "entry": "update_ps",
+          "profile": "ps_5_0",
+          "symbol": "n34_advect",
+          "role": "advect"
+        }
+      ]
+    },
+    {
+      "id": 1005,
+      "key": "N05",
+      "name": "Aurora Cathedral",
+      "family": 2,
+      "revision": 7,
+      "ready": true,
+      "stateful": false,
+      "composition": "Three overhead auroral curtains converge in perspective above a sharp sine-wave horizon and a rippling inlet.",
+      "audioMapping": "Bass sweeps the sky and leaves a wake, mids fold the curtains around the stereo waveform, and treble needles outline their hems.",
+      "technique": "Three projected light curtains with filtered edges and rippled reflection.",
+      "parameters": [
+        {
+          "id": 1,
+          "name": "Curtain height",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.4,
+          "maximum": 1.6,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 2,
+          "name": "Fold density",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 2,
+          "maximum": 10,
+          "step": 0.01,
+          "initial": 5,
+          "enumCount": 0
+        },
+        {
+          "id": 3,
+          "name": "Atmospheric depth",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.3,
+          "maximum": 1.5,
+          "step": 0.01,
+          "initial": 0.8,
+          "enumCount": 0
+        },
+        {
+          "id": 4,
+          "name": "Palette",
+          "type": 1,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0,
+          "maximum": 2,
+          "step": 1,
+          "initial": 0,
+          "enumCount": 3
+        }
+      ],
+      "paletteParameter": 4,
+      "palettes": [
+        "Jade aurora",
+        "Violet dusk",
+        "Solar rose"
+      ],
+      "profiles": [
+        {
+          "width": 0,
+          "height": 0,
+          "raySteps": 32,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 1048576,
+          "cpuBytes": 65536
+        },
+        {
+          "width": 0,
+          "height": 0,
+          "raySteps": 48,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 1048576,
+          "cpuBytes": 65536
+        },
+        {
+          "width": 0,
+          "height": 0,
+          "raySteps": 64,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 1048576,
+          "cpuBytes": 65536
+        }
+      ],
+      "shaders": [
+        {
+          "file": "VizEffects/AuroraCathedral.hlsl",
+          "entry": "vs_main",
+          "profile": "vs_5_0",
+          "symbol": "n05_vs",
+          "role": "vs"
+        },
+        {
+          "file": "VizEffects/AuroraCathedral.hlsl",
+          "entry": "ps_main",
+          "profile": "ps_5_0",
+          "symbol": "n05_compose",
+          "role": "compose"
+        }
+      ]
+    },
+    {
+      "id": 1037,
+      "key": "N37",
+      "name": "Lotus of Light",
+      "family": 2,
+      "revision": 4,
+      "ready": true,
+      "stateful": false,
+      "composition": "A tessellated pond of staggered lacquer lotuses opens at different angles, with gold pollen and jade water.",
+      "audioMapping": "Bass unfurls the petals and sends out a water ring, midrange climbs their veins and treble lights their tips.",
+      "technique": "Instanced disks/bodies and analytic ring shading with deterministic orbital motion. **L/M**.",
+      "parameters": [
+        {
+          "id": 1,
+          "name": "Form scale",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.2,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 2,
+          "name": "Detail variation",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.2,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 3,
+          "name": "Radiance",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.2,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 4,
+          "name": "Palette",
+          "type": 1,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0,
+          "maximum": 2,
+          "step": 1,
+          "initial": 0,
+          "enumCount": 3
+        }
+      ],
+      "paletteParameter": 4,
+      "palettes": [
+        "Iridescent dream",
+        "Solar amber",
+        "Violet pearl"
+      ],
+      "profiles": [
+        {
+          "width": 0,
+          "height": 0,
+          "raySteps": 40,
+          "iterations": 12,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 134217728,
+          "cpuBytes": 1048576
+        },
+        {
+          "width": 0,
+          "height": 0,
+          "raySteps": 56,
+          "iterations": 16,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 134217728,
+          "cpuBytes": 1048576
+        },
+        {
+          "width": 0,
+          "height": 0,
+          "raySteps": 72,
+          "iterations": 20,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 134217728,
+          "cpuBytes": 1048576
+        }
+      ],
+      "shaders": [
+        {
+          "file": "VizEffects/LotusOfLight.hlsl",
+          "entry": "vs_main",
+          "profile": "vs_5_0",
+          "symbol": "n37_vs",
+          "role": "vs"
+        },
+        {
+          "file": "VizEffects/LotusOfLight.hlsl",
+          "entry": "ps_main",
+          "profile": "ps_5_0",
+          "symbol": "n37_compose",
+          "role": "compose"
+        }
+      ]
+    },
+    {
+      "id": 1013,
+      "key": "N13",
+      "name": "Phasegate Tunnel",
+      "family": 4,
+      "revision": 6,
+      "ready": true,
+      "stateful": false,
+      "composition": "A flight through nested glass bells, each tuned to a different region of the spectrum.",
+      "audioMapping": "Each bell answers its own bands. Bass sends a pressure front through the bells, midrange bends their waveformed mouths and treble lights crystalline beads.",
+      "technique": "Inverse-projected repeating gate coordinates with pixel-footprint filtering.",
+      "parameters": [
+        {
+          "id": 1,
+          "name": "Tunnel radius",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.6,
+          "maximum": 1.4,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 2,
+          "name": "Twist",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": -0.7,
+          "maximum": 0.7,
+          "step": 0.01,
+          "initial": 0.22,
+          "enumCount": 0
+        },
+        {
+          "id": 3,
+          "name": "Travel speed",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.1,
+          "maximum": 1.2,
+          "step": 0.01,
+          "initial": 0.45,
+          "enumCount": 0
+        },
+        {
+          "id": 4,
+          "name": "Palette",
+          "type": 1,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0,
+          "maximum": 2,
+          "step": 1,
+          "initial": 0,
+          "enumCount": 3
+        }
+      ],
+      "paletteParameter": 4,
+      "palettes": [
+        "Cobalt chase",
+        "Amber portal",
+        "Magenta flight"
+      ],
+      "profiles": [
+        {
+          "width": 0,
+          "height": 0,
+          "raySteps": 0,
+          "iterations": 12,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 1048576,
+          "cpuBytes": 65536
+        },
+        {
+          "width": 0,
+          "height": 0,
+          "raySteps": 0,
+          "iterations": 20,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 1048576,
+          "cpuBytes": 65536
+        },
+        {
+          "width": 0,
+          "height": 0,
+          "raySteps": 0,
+          "iterations": 28,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 1048576,
+          "cpuBytes": 65536
+        }
+      ],
+      "shaders": [
+        {
+          "file": "VizEffects/PhasegateTunnel.hlsl",
+          "entry": "vs_main",
+          "profile": "vs_5_0",
+          "symbol": "n13_vs",
+          "role": "vs"
+        },
+        {
+          "file": "VizEffects/PhasegateTunnel.hlsl",
+          "entry": "ps_main",
+          "profile": "ps_5_0",
+          "symbol": "n13_compose",
+          "role": "compose"
+        }
+      ]
+    },
+    {
+      "id": 1032,
+      "key": "N32",
+      "name": "Datamosh Garden",
+      "family": 8,
+      "revision": 6,
+      "ready": true,
+      "stateful": true,
+      "composition": "A botanical relief print in jade and copper with displaced impressions of wet ink.",
+      "audioMapping": "Bass opens the fronds, mids wash across their engraved veins and high attacks separate the wet tiles from the dry print.",
+      "technique": "Bounded feedback, tile displacement, and procedural seed imagery. **M**; deliberate shader treatment, no video codec or actual corrupted frames.",
+      "parameters": [
+        {
+          "id": 1,
+          "name": "Block scale",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 8,
+          "maximum": 48,
+          "step": 0.01,
+          "initial": 22,
+          "enumCount": 0
+        },
+        {
+          "id": 2,
+          "name": "Displacement",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.1,
+          "maximum": 1,
+          "step": 0.01,
+          "initial": 0.65,
+          "enumCount": 0
+        },
+        {
+          "id": 3,
+          "name": "Recovery time",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.15,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 0.65,
+          "enumCount": 0
+        },
+        {
+          "id": 4,
+          "name": "Palette",
+          "type": 1,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0,
+          "maximum": 2,
+          "step": 1,
+          "initial": 0,
+          "enumCount": 3
+        }
+      ],
+      "paletteParameter": 4,
+      "palettes": [
+        "Digital jade",
+        "Coral blocks",
+        "Violet circuitry"
+      ],
+      "profiles": [
+        {
+          "width": 640,
+          "height": 360,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 4,
+          "gpuBytes": 50331648,
+          "cpuBytes": 16777216
+        },
+        {
+          "width": 1280,
+          "height": 720,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 4,
+          "gpuBytes": 50331648,
+          "cpuBytes": 16777216
+        },
+        {
+          "width": 1920,
+          "height": 1080,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 4,
+          "gpuBytes": 50331648,
+          "cpuBytes": 16777216
+        }
+      ],
+      "shaders": [
+        {
+          "file": "VizEffects/DatamoshGarden.hlsl",
+          "entry": "vs_main",
+          "profile": "vs_5_0",
+          "symbol": "n32_vs",
+          "role": "vs"
+        },
+        {
+          "file": "VizEffects/DatamoshGarden.hlsl",
+          "entry": "ps_main",
+          "profile": "ps_5_0",
+          "symbol": "n32_compose",
+          "role": "compose"
+        },
+        {
+          "file": "VizEffects/DatamoshGarden.hlsl",
+          "entry": "update_ps",
+          "profile": "ps_5_0",
+          "symbol": "n32_update",
+          "role": "update"
+        },
+        {
+          "file": "VizEffects/DatamoshGarden.hlsl",
+          "entry": "seed_ps",
+          "profile": "ps_5_0",
+          "symbol": "n32_seed",
+          "role": "seed"
+        }
+      ]
+    },
+    {
+      "id": 1057,
+      "key": "N57",
+      "name": "Satin Cyclone",
+      "family": 1,
+      "revision": 3,
+      "ready": true,
+      "stateful": false,
+      "composition": "An asymmetric bolt of garnet satin spirals into a dark eye, with a stitched gold hem and an indigo reverse.",
+      "audioMapping": "Bass snaps a billow down the cloth, mids kink its woven ridges, and treble races along the stitched hem.",
+      "technique": "Original analytic full-resolution composition with derivative-filtered contours and bounded procedural layers.",
+      "parameters": [
+        {
+          "id": 1,
+          "name": "Form scale",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.2,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 2,
+          "name": "Detail variation",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.2,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 3,
+          "name": "Radiance",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.2,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 4,
+          "name": "Palette",
+          "type": 1,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0,
+          "maximum": 2,
+          "step": 1,
+          "initial": 0,
+          "enumCount": 3
+        }
+      ],
+      "paletteParameter": 4,
+      "palettes": [
+        "Signature material",
+        "Chromatic complement",
+        "Pearl and ink"
+      ],
+      "profiles": [
+        {
+          "width": 0,
+          "height": 0,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 1048576,
+          "cpuBytes": 0
+        },
+        {
+          "width": 0,
+          "height": 0,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 1048576,
+          "cpuBytes": 0
+        },
+        {
+          "width": 0,
+          "height": 0,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 1048576,
+          "cpuBytes": 0
+        }
+      ],
+      "shaders": [
+        {
+          "file": "VizEffects/SatinCyclone.hlsl",
+          "entry": "vs_main",
+          "profile": "vs_5_0",
+          "symbol": "n57_vs",
+          "role": "vs"
+        },
+        {
+          "file": "VizEffects/SatinCyclone.hlsl",
+          "entry": "ps_main",
+          "profile": "ps_5_0",
+          "symbol": "n57_compose",
+          "role": "compose"
+        }
+      ]
+    },
+    {
+      "id": 1063,
+      "key": "N63",
+      "name": "Event Horizon Choir",
+      "family": 2,
+      "revision": 4,
+      "ready": true,
+      "stateful": false,
+      "composition": "A black lens bends a cloudy stellar sky through an accretion disk with opposing helical jets.",
+      "audioMapping": "Bass ejects knots into the jets, midrange drives infalling gas and treble races around the waveform photon ring.",
+      "technique": "Original analytic full-resolution composition with derivative-filtered contours and bounded procedural layers.",
+      "parameters": [
+        {
+          "id": 1,
+          "name": "Form scale",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.2,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 2,
+          "name": "Detail variation",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.2,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 3,
+          "name": "Radiance",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.2,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 4,
+          "name": "Palette",
+          "type": 1,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0,
+          "maximum": 2,
+          "step": 1,
+          "initial": 0,
+          "enumCount": 3
+        }
+      ],
+      "paletteParameter": 4,
+      "palettes": [
+        "Signature material",
+        "Chromatic complement",
+        "Pearl and ink"
+      ],
+      "profiles": [
+        {
+          "width": 0,
+          "height": 0,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 1048576,
+          "cpuBytes": 0
+        },
+        {
+          "width": 0,
+          "height": 0,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 1048576,
+          "cpuBytes": 0
+        },
+        {
+          "width": 0,
+          "height": 0,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 1048576,
+          "cpuBytes": 0
+        }
+      ],
+      "shaders": [
+        {
+          "file": "VizEffects/EventHorizonChoir.hlsl",
+          "entry": "vs_main",
+          "profile": "vs_5_0",
+          "symbol": "n63_vs",
+          "role": "vs"
+        },
+        {
+          "file": "VizEffects/EventHorizonChoir.hlsl",
+          "entry": "ps_main",
+          "profile": "ps_5_0",
+          "symbol": "n63_compose",
+          "role": "compose"
+        }
+      ]
+    },
+    {
+      "id": 1113,
+      "key": "N113",
+      "name": "Op Art Oasis",
+      "family": 8,
+      "revision": 3,
+      "ready": true,
+      "stateful": false,
+      "composition": "Three rolling optical lenses distort a black-and-ivory print with displaced spot inks.",
+      "audioMapping": "Bass flexes the lenses, mids hinge the stripes around the waveform and treble separates the cyan and red ink plates.",
+      "technique": "Original full-resolution analytic 2.5D shader; derivative coverage, bounded loops, finite analytic glow and soft-knee colour mapping. No intermediate-resolution scene buffer.",
+      "parameters": [
+        {
+          "id": 1,
+          "name": "Form scale",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.2,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 2,
+          "name": "Detail variation",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.2,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 3,
+          "name": "Radiance",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.2,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 4,
+          "name": "Palette",
+          "type": 1,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0,
+          "maximum": 2,
+          "step": 1,
+          "initial": 0,
+          "enumCount": 3
+        }
+      ],
+      "paletteParameter": 4,
+      "palettes": [
+        "Prismatic mineral",
+        "Amber and verdigris",
+        "Violet and cyan"
+      ],
+      "profiles": [
+        {
+          "width": 3840,
+          "height": 2160,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 1048576,
+          "cpuBytes": 0
+        },
+        {
+          "width": 3840,
+          "height": 2160,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 1048576,
+          "cpuBytes": 0
+        },
+        {
+          "width": 3840,
+          "height": 2160,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 0,
+          "gpuBytes": 1048576,
+          "cpuBytes": 0
+        }
+      ],
+      "shaders": [
+        {
+          "file": "VizEffects/OpArtOasis.hlsl",
+          "entry": "vs_main",
+          "profile": "vs_5_0",
+          "symbol": "n113_vs",
+          "role": "vs"
+        },
+        {
+          "file": "VizEffects/OpArtOasis.hlsl",
+          "entry": "ps_main",
+          "profile": "ps_5_0",
+          "symbol": "n113_compose",
+          "role": "compose"
+        }
+      ]
+    },
+    {
+      "id": 1114,
+      "key": "N114",
+      "name": "Atlas Afterimage",
+      "family": 8,
+      "revision": 2,
+      "ready": true,
+      "stateful": true,
+      "composition": "A live silk moth spreads its engraved wings across a faceted cabinet of rotating optical afterimages.",
+      "audioMapping": "Bass opens the wings, midrange sweeps iridescence along the veins and treble lights the eyespots.",
+      "technique": "Native-resolution composition over a separately advected HDR light history.",
+      "parameters": [
+        {
+          "id": 1,
+          "name": "Scale",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.7,
+          "maximum": 1.4,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 2,
+          "name": "Afterimage",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.25,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 0.95,
+          "enumCount": 0
+        },
+        {
+          "id": 3,
+          "name": "Emission",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.5,
+          "maximum": 1.8,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 4,
+          "name": "Palette",
+          "type": 1,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0,
+          "maximum": 2,
+          "step": 1,
+          "initial": 0,
+          "enumCount": 3
+        }
+      ],
+      "paletteParameter": 4,
+      "palettes": [
+        "Kingfisher",
+        "Fire opal",
+        "Luna"
+      ],
+      "profiles": [
+        {
+          "width": 640,
+          "height": 360,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 1,
+          "gpuBytes": 50331648,
+          "cpuBytes": 16777216
+        },
+        {
+          "width": 1024,
+          "height": 576,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 1,
+          "gpuBytes": 50331648,
+          "cpuBytes": 16777216
+        },
+        {
+          "width": 1600,
+          "height": 900,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 1,
+          "gpuBytes": 50331648,
+          "cpuBytes": 16777216
+        }
+      ],
+      "shaders": [
+        {
+          "file": "VizEffects/AtlasAfterimage.hlsl",
+          "entry": "vs_main",
+          "profile": "vs_5_0",
+          "symbol": "n114_vs",
+          "role": "vs"
+        },
+        {
+          "file": "VizEffects/AtlasAfterimage.hlsl",
+          "entry": "ps_main",
+          "profile": "ps_5_0",
+          "symbol": "n114_compose",
+          "role": "compose"
+        },
+        {
+          "file": "VizEffects/AtlasAfterimage.hlsl",
+          "entry": "update_ps",
+          "profile": "ps_5_0",
+          "symbol": "n114_advect",
+          "role": "advect"
+        }
+      ]
+    },
+    {
+      "id": 1115,
+      "key": "N115",
+      "name": "Mercury Orchard",
+      "family": 8,
+      "revision": 1,
+      "ready": true,
+      "stateful": true,
+      "composition": "Pools of polished liquid metal neck together and separate inside a cobalt and tangerine light box.",
+      "audioMapping": "Bass changes meniscus depth, midrange pulls liquid bridges and treble sweeps narrow softbox reflections across the surface.",
+      "technique": "Native-resolution composition over a separately advected HDR light history.",
+      "parameters": [
+        {
+          "id": 1,
+          "name": "Scale",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.7,
+          "maximum": 1.4,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 2,
+          "name": "Afterimage",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.25,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 0.95,
+          "enumCount": 0
+        },
+        {
+          "id": 3,
+          "name": "Emission",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.5,
+          "maximum": 1.8,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 4,
+          "name": "Palette",
+          "type": 1,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0,
+          "maximum": 2,
+          "step": 1,
+          "initial": 0,
+          "enumCount": 3
+        }
+      ],
+      "paletteParameter": 4,
+      "palettes": [
+        "Kiln and cobalt",
+        "Orchid glass",
+        "Lime lacquer"
+      ],
+      "profiles": [
+        {
+          "width": 640,
+          "height": 360,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 1,
+          "gpuBytes": 50331648,
+          "cpuBytes": 16777216
+        },
+        {
+          "width": 1024,
+          "height": 576,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 1,
+          "gpuBytes": 50331648,
+          "cpuBytes": 16777216
+        },
+        {
+          "width": 1600,
+          "height": 900,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 1,
+          "gpuBytes": 50331648,
+          "cpuBytes": 16777216
+        }
+      ],
+      "shaders": [
+        {
+          "file": "VizEffects/MercuryOrchard.hlsl",
+          "entry": "vs_main",
+          "profile": "vs_5_0",
+          "symbol": "n115_vs",
+          "role": "vs"
+        },
+        {
+          "file": "VizEffects/MercuryOrchard.hlsl",
+          "entry": "ps_main",
+          "profile": "ps_5_0",
+          "symbol": "n115_compose",
+          "role": "compose"
+        },
+        {
+          "file": "VizEffects/MercuryOrchard.hlsl",
+          "entry": "update_ps",
+          "profile": "ps_5_0",
+          "symbol": "n115_advect",
+          "role": "advect"
+        }
+      ]
+    },
+    {
+      "id": 1116,
+      "key": "N116",
+      "name": "Voltage Arcade",
+      "family": 8,
+      "revision": 1,
+      "ready": true,
+      "stateful": true,
+      "composition": "A banking flight through an angular vault of suspended signal rails, luminous portals and clusters of racing lights.",
+      "audioMapping": "Bass expands and ignites the ribs, midrange opens the lit regions of the walls and treble sends packets of light along the rails.",
+      "technique": "Native-resolution composition over a separately advected HDR light history.",
+      "parameters": [
+        {
+          "id": 1,
+          "name": "Scale",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.7,
+          "maximum": 1.4,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 2,
+          "name": "Afterimage",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.25,
+          "maximum": 2,
+          "step": 0.01,
+          "initial": 0.95,
+          "enumCount": 0
+        },
+        {
+          "id": 3,
+          "name": "Emission",
+          "type": 0,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0.5,
+          "maximum": 1.8,
+          "step": 0.01,
+          "initial": 1,
+          "enumCount": 0
+        },
+        {
+          "id": 4,
+          "name": "Palette",
+          "type": 1,
+          "flags": 0,
+          "unit": 0,
+          "minimum": 0,
+          "maximum": 2,
+          "step": 1,
+          "initial": 0,
+          "enumCount": 3
+        }
+      ],
+      "paletteParameter": 4,
+      "palettes": [
+        "Electric amber",
+        "Pink ion",
+        "Green phosphor"
+      ],
+      "profiles": [
+        {
+          "width": 640,
+          "height": 360,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 1,
+          "gpuBytes": 50331648,
+          "cpuBytes": 16777216
+        },
+        {
+          "width": 1024,
+          "height": 576,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 1,
+          "gpuBytes": 50331648,
+          "cpuBytes": 16777216
+        },
+        {
+          "width": 1600,
+          "height": 900,
+          "raySteps": 0,
+          "iterations": 0,
+          "particles": 0,
+          "substeps": 1,
+          "gpuBytes": 50331648,
+          "cpuBytes": 16777216
+        }
+      ],
+      "shaders": [
+        {
+          "file": "VizEffects/VoltageArcade.hlsl",
+          "entry": "vs_main",
+          "profile": "vs_5_0",
+          "symbol": "n116_vs",
+          "role": "vs"
+        },
+        {
+          "file": "VizEffects/VoltageArcade.hlsl",
+          "entry": "ps_main",
+          "profile": "ps_5_0",
+          "symbol": "n116_compose",
+          "role": "compose"
+        },
+        {
+          "file": "VizEffects/VoltageArcade.hlsl",
+          "entry": "update_ps",
+          "profile": "ps_5_0",
+          "symbol": "n116_advect",
+          "role": "advect"
+        }
+      ]
+    }
+  ],
+  "nativeEffectCount": 15
+}

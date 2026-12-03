@@ -1,0 +1,14 @@
+out/
+.vs/
+CMakeUserPresets.json
+
+# Generated native and Delphi build products.
+*.dcu
+*.obj
+*.pdb
+*.ilk
+*.idb
+*.exp
+*.lib
+*.exe
+*.dll

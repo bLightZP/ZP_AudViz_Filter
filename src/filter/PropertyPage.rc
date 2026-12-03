@@ -1,0 +1,32 @@
+#include <windows.h>
+#include "PropertyPageIds.h"
+
+IDD_AUDVIZ_SETTINGS DIALOGEX 0, 0, 304, 210
+STYLE DS_SETFONT | DS_CONTROL | WS_CHILD | WS_CLIPCHILDREN
+EXSTYLE WS_EX_CONTROLPARENT
+FONT 9, "Segoe UI"
+BEGIN
+    GROUPBOX        "Visualization", -1, 5, 3, 294, 111
+    LTEXT           "&Effect", -1, 13, 16, 175, 10
+    COMBOBOX        IDC_EFFECT, 13, 28, 181, 120, CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "&Quality", IDC_QUALITY_LABEL, 202, 16, 86, 10
+    COMBOBOX        IDC_QUALITY, 202, 28, 87, 64, CBS_DROPDOWNLIST | WS_TABSTOP
+    LTEXT           "&Parameter", -1, 13, 49, 175, 10
+    COMBOBOX        IDC_PARAMETER, 13, 61, 181, 75, CBS_DROPDOWNLIST | WS_TABSTOP
+    LTEXT           "&Value", -1, 202, 49, 86, 10
+    EDITTEXT        IDC_VALUE, 202, 61, 87, 14, ES_AUTOHSCROLL | WS_TABSTOP
+    COMBOBOX        IDC_PALETTE, 202, 61, 87, 75, CBS_DROPDOWNLIST | WS_TABSTOP
+    LTEXT           "", IDC_RANGE, 13, 87, 174, 20
+    PUSHBUTTON      "Reset effect controls", IDC_RESET_EFFECT, 198, 85, 91, 16
+    GROUPBOX        "Video output", -1, 5, 119, 294, 64
+    LTEXT           "&Width (px)", -1, 13, 132, 49, 10
+    EDITTEXT        IDC_WIDTH, 13, 145, 46, 14, ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "&Height (px)", -1, 68, 132, 50, 10
+    EDITTEXT        IDC_HEIGHT, 68, 145, 46, 14, ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "Resolution &limit", -1, 123, 132, 79, 10
+    COMBOBOX        IDC_LIMIT, 123, 145, 79, 55, CBS_DROPDOWNLIST | WS_TABSTOP
+    LTEXT           "Frame &rate (fps)", -1, 210, 132, 81, 10
+    COMBOBOX        IDC_RATE, 210, 145, 79, 94, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Connected video adopts output changes on reconnect.", -1, 13, 165, 276, 11
+    LTEXT           "", IDC_MESSAGE, 9, 186, 286, 22
+END
