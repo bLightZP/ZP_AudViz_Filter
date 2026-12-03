@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <assemblyIdentity name="ZPAudViz.HostBindingProbe" type="win32" version="1.0.0.0" processorArchitecture="*" />
+  <file name="ZPAudViz.dll">
+    <comClass clsid="{E8DCDF26-7B71-4275-B4C7-22848D2BEB34}" threadingModel="Both" />
+  </file>
+</assembly>

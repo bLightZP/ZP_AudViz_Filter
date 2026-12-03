@@ -2,6 +2,8 @@
 
 ZP AudViz is a Windows DirectShow filter that turns audio into a synchronized video visualization. It passes the original audio samples to the audio renderer. Supported PCM and floating-point formats drive the visuals directly. With unsupported audio formats, playback continues with a synthetic visualization.
 
+[Host integration for C++, C, Delphi and .NET](interop/README.md)
+
 ## Using the filter
 
 Run `ZPAudViz-Setup.exe` to install the filter, its property page and effects. Setup defaults to `Program Files\ZP AudViz` and registers the filter for all users. On 64-bit Windows it registers both the x86 and x64 builds. Open the filter’s **Properties** in the host to select an effect, adjust its controls or change the output size and frame rate. **Apply** saves the settings across tracks.

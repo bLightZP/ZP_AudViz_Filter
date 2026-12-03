@@ -13,6 +13,8 @@ Use a DLL with the same bitness as the host: `out/x86-release/ZPAudViz.dll` for 
 
 ## Using the API
 
+For an installed filter, add `ZPAudVizHost` to your uses clause and call `ZPAudVizCreateFilter(IID_IBaseFilter, Filter)`. The same unit supplies `ZPAudVizReadEffectName(Effects, Index, Name)`, which handles the two calls needed to read a UTF-16 name. [Graph integration and examples](../README.md)
+
 The framework's existing DirectShow declarations provide `IBaseFilter`, `IPin`, `IGraphBuilder` and the other standard graph interfaces. These files provide the filter's custom interfaces; they do not redeclare the framework's DirectShow types.
 
 Load the DLL by absolute path with restricted dependency search, resolve `DllGetClassObject`/`DllCanUnloadNow` using `TZPAudVizDllGetClassObject`/`TZPAudVizDllCanUnloadNow`, create the filter through `IClassFactory`, and query `IID_IZPAudVizControl` and `IID_IZPAudVizEffects`. [StandaloneProbe.dpr](StandaloneProbe.dpr) is a complete loading and API example that builds under both compilers.

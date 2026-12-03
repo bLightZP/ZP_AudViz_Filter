@@ -203,3 +203,35 @@ add_test(NAME effect_seek COMMAND audviz_tests "$<TARGET_FILE:ZPAudViz>" effect-
 set_tests_properties(effect_seek PROPERTIES TIMEOUT 45 LABELS correctness)
 add_test(NAME effect_faults COMMAND audviz_tests "$<TARGET_FILE:ZPAudVizTest>" effects-faults)
 set_tests_properties(effect_state effect_interface effect_faults PROPERTIES TIMEOUT 90 LABELS correctness)
+
+# Host-side ABI checks run against the built DLL using a private activation manifest.
+set(host_probe_manifest "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop/Probe.manifest")
+add_executable(c_host_probe tests/interop/CProbe.c)
+set_target_properties(c_host_probe PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES LINK_DEPENDS "${host_probe_manifest}")
+target_include_directories(c_host_probe PRIVATE include)
+target_link_libraries(c_host_probe PRIVATE ole32 dshow_guids)
+target_link_options(c_host_probe PRIVATE /MANIFEST:EMBED "/MANIFESTINPUT:${host_probe_manifest}")
+add_dependencies(c_host_probe ZPAudViz)
+add_test(NAME host_binding_c COMMAND c_host_probe)
+set_tests_properties(host_binding_c PROPERTIES TIMEOUT 30 LABELS correctness)
+
+# The Windows .NET Framework compiler can target either process architecture.
+find_program(HOST_BINDING_CSC csc.exe HINTS "$ENV{SystemRoot}/Microsoft.NET/Framework/v4.0.30319" NO_DEFAULT_PATH)
+if(HOST_BINDING_CSC)
+  if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    set(managed_platform x64)
+  else()
+    set(managed_platform x86)
+  endif()
+  set(managed_probe "${CMAKE_CURRENT_BINARY_DIR}/managed_host_probe.exe")
+  cmake_path(NATIVE_PATH CMAKE_CURRENT_SOURCE_DIR native_source_dir)
+  cmake_path(NATIVE_PATH managed_probe managed_output)
+  add_custom_command(OUTPUT "${managed_probe}"
+    COMMAND "${HOST_BINDING_CSC}" /nologo /target:exe "/platform:${managed_platform}"
+      "/win32manifest:${native_source_dir}\\tests\\interop\\Probe.manifest" "/out:${managed_output}"
+      "${native_source_dir}\\interop\\dotnet\\ZPAudViz.cs" "${native_source_dir}\\tests\\interop\\ManagedProbe.cs"
+    DEPENDS interop/dotnet/ZPAudViz.cs tests/interop/ManagedProbe.cs "${host_probe_manifest}" VERBATIM)
+  add_custom_target(managed_host_probe ALL DEPENDS "${managed_probe}")
+  add_test(NAME host_binding_dotnet COMMAND "${managed_probe}")
+  set_tests_properties(host_binding_dotnet PROPERTIES TIMEOUT 30 LABELS correctness)
+endif()

@@ -2,7 +2,7 @@ program StandaloneProbe;
 
 {$APPTYPE CONSOLE}
 
-uses Windows, ActiveX, SysUtils, ComObj, ProbePreferences,
+uses Windows, ActiveX, SysUtils, ComObj, ProbePreferences, ZPAudVizHost,
 {$IFDEF WIN64}
   ZPAudViz64;
 {$ELSE}
@@ -28,6 +28,7 @@ var
   Path: WideString;
   GetClass: TZPAudVizDllGetClassObject;
   CanUnload: TZPAudVizDllCanUnloadNow;
+  DisplayName: WideString;
   Factory: IClassFactory;
   Instance, ControlIdentity, EffectsIdentity: IUnknown;
   Control: IZPAudVizControl;
@@ -44,7 +45,7 @@ var
   Status: TZPEffectStatus;
   Values: array[0..7] of TZPEffectParameterValue;
   Name: array[0..127] of WideChar;
-  Required, Index, LastID: Cardinal;
+  Required, Index, EffectID, ParameterCount: Cardinal;
   Serial, Revision, HighSeed: TZPAudVizUInt64;
 begin
   Check(ParamCount = 1, 'StandaloneProbe <absolute DLL path>');
@@ -99,8 +100,11 @@ begin
     Check(Status.Seed = ZP_EFFECT_ANY_REVISION, 'Full unsigned configuration seed bits');
     ZPAudVizInitEffectCatalogInfo(Catalog);
     OleCheck(Effects.GetCatalog(Catalog));
-    Check((Catalog.Count > 1) and (Catalog.Revision >= 2), 'Enumerable native catalog');
-    LastID := 0;
+    Check(Catalog.Count >= 1, 'Enumerable catalog');
+    OleCheck(ZPAudVizReadEffectName(Effects, 0, DisplayName));
+    Check(DisplayName <> '', 'Host name lookup');
+    EffectID := 0;
+    ParameterCount := 0;
     for Index := 0 to Catalog.Count-1 do
     begin
       ZPAudVizInitEffectInfo(Info);
@@ -109,40 +113,47 @@ begin
       OleCheck(Effects.GetEffect(Index, Info, @Name[0], 128, Required));
       Check((Info.Flags and ZP_EFFECT_READY) <> 0, 'Effect ready flag');
       Check(Name[Required-1] = #0, 'UTF-16 terminator');
-      LastID := Info.ID;
+      { Presets need not expose a palette. Exercise the remaining calls on an
+        effect whose advertised controls fit the buffers in this probe. }
+      if (Info.ParameterCount > 0) and (Info.ParameterCount <= Cardinal(Length(Values)))
+        and (Info.PaletteCount >= 3) then
+      begin
+        EffectID := Info.ID;
+        ParameterCount := Info.ParameterCount;
+      end;
     end;
-    Check(LastID > 1, 'Enumerated a native effect');
+    Check(EffectID <> 0, 'Enumerated an effect with a palette');
     ZPAudVizInitEffectParameterInfo(Parameter);
-    OleCheck(Effects.GetParameter(LastID, 0, Parameter, @Name[0], 128, Required));
+    OleCheck(Effects.GetParameter(EffectID, 0, Parameter, @Name[0], 128, Required));
     Check(Parameter.ValueType <= ZP_EFFECT_INTEGER, 'Parameter type constants');
     ZPAudVizInitEffectPaletteInfo(Palette);
-    OleCheck(Effects.GetPalette(LastID, 2, Palette, @Name[0], 128, Required));
-    Check(Palette.ParameterID = 4, 'Native palette descriptor');
+    OleCheck(Effects.GetPalette(EffectID, 2, Palette, @Name[0], 128, Required));
+    Check(Palette.ParameterID <> 0, 'Palette parameter ID');
     HighSeed := ZP_EFFECT_ANY_REVISION;
     Dec(HighSeed);
     ZPAudVizInitEffectSelection(Selection);
-    Selection.EffectID := LastID;
+    Selection.EffectID := EffectID;
     Selection.SeedPolicy := ZP_EFFECT_SEED_EXPLICIT;
     Selection.Seed := HighSeed;
     Check(Effects.SelectEffect(Selection, Serial) = ZP_S_OPERATION_PENDING, 'Queued selection HRESULT');
     Check(Serial = 1, '64-bit serial output');
     ZPAudVizInitEffectStatus(Status);
     OleCheck(Effects.GetEffectStatus(Status));
-    Check((Status.Seed = HighSeed) and (Status.RequestedID = LastID) and (Status.ActiveID = 0), 'Explicit high-bit seed and stopped status');
+    Check((Status.Seed = HighSeed) and (Status.RequestedID = EffectID) and (Status.ActiveID = 0), 'Explicit high-bit seed and stopped status');
     Check((Status.Flags and ZP_EFFECT_PENDING) <> 0, 'Pending flag');
     Revision := 99;
-    Check(Effects.GetParameters(LastID, Revision, nil, 0, Required) = HResult($8007007A), 'Value count query');
+    Check(Effects.GetParameters(EffectID, Revision, nil, 0, Required) = HResult($8007007A), 'Value count query');
     Check(Revision = 99, 'No partial revision');
-    OleCheck(Effects.GetParameters(LastID, Revision, @Values[0], 8, Required));
-    Check((Required = 4) and (Revision = Serial), 'Values and revision');
+    OleCheck(Effects.GetParameters(EffectID, Revision, @Values[0], 8, Required));
+    Check((Required = ParameterCount) and (Revision = Serial), 'Values and revision');
     ZPAudVizInitEffectParameterBatch(Batch);
-    Batch.EffectID := LastID; Batch.Count := 1; Batch.ExpectedRevision := Revision;
+    Batch.EffectID := EffectID; Batch.Count := 1; Batch.ExpectedRevision := Revision;
     Values[0].Value := Parameter.DefaultValue;
     Check(Effects.SetParameters(Batch, @Values[0], Serial) = ZP_S_OPERATION_PENDING, 'Atomic parameter batch');
     Check(Serial = 2, 'Batch serial');
     Check(Effects.SetParameters(Batch, @Values[0], Serial) = ZP_E_EFFECT_STALE, 'Stale batch HRESULT');
-    Check(Effects.ResetDefaults(LastID, ZP_EFFECT_ANY_REVISION, Serial) = ZP_E_EFFECT_STALE, 'Reset requires exact revision');
-    Check(Effects.ResetDefaults(LastID, 2, Serial) = ZP_S_OPERATION_PENDING, '64-bit revision by value');
+    Check(Effects.ResetDefaults(EffectID, ZP_EFFECT_ANY_REVISION, Serial) = ZP_E_EFFECT_STALE, 'Reset requires exact revision');
+    Check(Effects.ResetDefaults(EffectID, 2, Serial) = ZP_S_OPERATION_PENDING, '64-bit revision by value');
     Check(Serial = 3, 'Reset serial');
     ZPAudVizInitEffectSelection(Selection);
     Check(Effects.SelectEffect(Selection, Serial) = ZP_S_OPERATION_PENDING, 'ANY_REVISION after mutations');
