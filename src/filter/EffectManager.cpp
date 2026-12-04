@@ -63,9 +63,33 @@ void Add(HWND dlg, EffectManager& manager) {
     Refresh(dlg, manager, id);
     SetDlgItemTextW(dlg, IDC_LIBRARY_STATUS, L"Added to the shared library. Select the effect on the property page to use it.");
 }
+INT_PTR CALLBACK ConfirmRemoveDialog(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
+    if (msg == WM_INITDIALOG) {
+        SetDlgItemTextW(dlg, IDC_REMOVE_NAME, reinterpret_cast<LPCWSTR>(l));
+        SetFocus(GetDlgItem(dlg, IDCANCEL));
+        return FALSE;
+    }
+    if (msg == WM_CLOSE) { EndDialog(dlg, IDCANCEL); return TRUE; }
+    if (msg == WM_COMMAND && (LOWORD(w) == IDYES || LOWORD(w) == IDCANCEL)) {
+        EndDialog(dlg, LOWORD(w));
+        return TRUE;
+    }
+    return FALSE;
+}
 void Remove(HWND dlg, EffectManager& manager) {
     const unsigned id = Selected(dlg);
     if (!id || id == ZP_EFFECT_RIBBON) return;
+    const HWND list = GetDlgItem(dlg, IDC_LIBRARY_LIST);
+    const auto row = SendMessageW(list, LB_GETCURSEL, 0, 0);
+    const auto length = SendMessageW(list, LB_GETTEXTLEN, row, 0);
+    if (length == LB_ERR) return;
+    std::wstring label(static_cast<size_t>(length) + 1, L'\0');
+    if (SendMessageW(list, LB_GETTEXT, row, reinterpret_cast<LPARAM>(label.data())) == LB_ERR) return;
+    const auto answer = DialogBoxParamW(g_hInst, MAKEINTRESOURCEW(IDD_CONFIRM_REMOVE), dlg,
+                                        ConfirmRemoveDialog, reinterpret_cast<LPARAM>(label.c_str()));
+    if (answer == -1) SetDlgItemTextW(dlg, IDC_LIBRARY_STATUS, L"Could not open the removal confirmation.");
+    if (answer != IDYES) return;
+
     wchar_t error[512] = L"Could not remove the effect.";
     if (FAILED(manager.library->RemoveLibraryEffect(id, error, _countof(error)))) {
         Refresh(dlg, manager, id);

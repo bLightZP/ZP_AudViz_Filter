@@ -1,14 +1,32 @@
 namespace library_test {
 constexpr unsigned shader = 1729003;
 bool dialogPassed = false;
+unsigned confirmations = 0;
+bool confirmationDetailsCorrect = true;
 BOOL CALLBACK RemoveFromDialog(HWND dlg, LPARAM) {
-    if (!GetDlgItem(dlg, IDC_LIBRARY_LIST)) return TRUE;
+    if (GetDlgItem(dlg, IDC_REMOVE_NAME)) {
+        wchar_t label[80]{};
+        GetDlgItemTextW(dlg, IDC_REMOVE_NAME, label, _countof(label));
+        const auto defaultButton = SendMessageW(dlg, DM_GETDEFID, 0, 0);
+        confirmationDetailsCorrect &= wcscmp(label, L"Library test shader (HLSL)") == 0 &&
+            HIWORD(defaultButton) == DC_HASDEFID && LOWORD(defaultButton) == IDCANCEL;
+        ++confirmations;
+        SendDlgItemMessageW(dlg, confirmations == 1 ? IDCANCEL : IDYES, BM_CLICK, 0, 0);
+        return FALSE;
+    }
+    if (!IsWindowEnabled(dlg) || !GetDlgItem(dlg, IDC_LIBRARY_LIST)) return TRUE;
     const auto list = GetDlgItem(dlg, IDC_LIBRARY_LIST);
     const auto selected = SendMessageW(list, LB_GETCURSEL, 0, 0);
     const auto id = static_cast<unsigned>(SendMessageW(list, LB_GETITEMDATA, selected, 0));
     if (id == shader && IsWindowEnabled(GetDlgItem(dlg, IDC_LIBRARY_REMOVE))) {
+        const auto count = SendMessageW(list, LB_GETCOUNT, 0, 0);
         SendDlgItemMessageW(dlg, IDC_LIBRARY_REMOVE, BM_CLICK, 0, 0);
-        dialogPassed = SendMessageW(list, LB_GETCURSEL, 0, 0) == 0 && !IsWindowEnabled(GetDlgItem(dlg, IDC_LIBRARY_REMOVE));
+        const bool retained = SendMessageW(list, LB_GETCURSEL, 0, 0) == selected &&
+            SendMessageW(list, LB_GETCOUNT, 0, 0) == count && IsWindowEnabled(GetDlgItem(dlg, IDC_LIBRARY_REMOVE));
+        if (retained) SendDlgItemMessageW(dlg, IDC_LIBRARY_REMOVE, BM_CLICK, 0, 0);
+        dialogPassed = retained && confirmations == 2 && confirmationDetailsCorrect &&
+            SendMessageW(list, LB_GETCOUNT, 0, 0) == count - 1 &&
+            SendMessageW(list, LB_GETCURSEL, 0, 0) == 0 && !IsWindowEnabled(GetDlgItem(dlg, IDC_LIBRARY_REMOVE));
     }
     SendDlgItemMessageW(dlg, IDOK, BM_CLICK, 0, 0);
     return FALSE;
