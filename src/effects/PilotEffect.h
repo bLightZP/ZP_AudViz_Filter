@@ -15,7 +15,7 @@ struct PilotFrame {
 };
 class PilotEffect final : public NativeEffect {
   public:
-    PilotEffect(Context context, const Request& request, const ScriptProgram& program) noexcept;
+    PilotEffect(Context context, const Request& request, std::shared_ptr<const ScriptProgram> program, const Profile& profile) noexcept;
     HRESULT PrepareStep() noexcept override;
     HRESULT ResizeOutput(unsigned width, unsigned height) noexcept override;
     HRESULT Render(ID3D11RenderTargetView* output, const Input& input) noexcept override;
@@ -25,7 +25,7 @@ class PilotEffect final : public NativeEffect {
   private:
     Context context_;
     Request initial_;
-    const ScriptProgram& program_;
+    std::shared_ptr<const ScriptProgram> program_;
     Profile profile_;
     Resources resources_;
     unsigned width_ = 0, height_ = 0, step_ = 0, current_ = 0;

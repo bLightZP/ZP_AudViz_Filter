@@ -1,5 +1,7 @@
 #include "effects/Scripts.h"
 #include "effects/ProjectMPaths.h"
+#include "effects/EffectLibrary.h"
+#include <map>
 #include "effects/ScriptCompiler.h"
 #include <algorithm>
 #include <atomic>
@@ -17,7 +19,7 @@ namespace {
 
 struct Script {
     Definition definition{};
-    ScriptProgram program;
+    std::shared_ptr<ScriptProgram> program = std::make_shared<ScriptProgram>();
     fs::path path;
     std::string key;
     std::wstring name;
@@ -25,13 +27,16 @@ struct Script {
     std::array<std::wstring, 3> palettes{L"Original", L"Alternate", L"Third"};
     std::array<Parameter, 4> controls{};
     unsigned order = UINT_MAX, metadataHash = 2166136261u;
+    std::atomic<bool> visible{false};
+    bool scheduled = false;
     std::atomic<HRESULT> result{E_PENDING};
 };
 using Item = std::shared_ptr<Script>;
 struct Library {
     std::mutex scan, mutex;
-    std::set<fs::path> seen;
-    std::vector<Item> ordered, queue;
+    // Render requests may retain pointers after a catalog refresh.
+    std::map<fs::path, Item> parsed;
+    std::vector<Item> ordered, queue, retired;
     unsigned metadataHash = 0;
     unsigned filterInstances = 0;
     bool running = false, suspended = false;
@@ -130,14 +135,14 @@ Item Parse(const fs::path& path) {
         } else if (tag == "mode" && f.size() == 1) {
             Require(f[0] == "direct" || f[0] == "feedback" || f[0] == "grid", "Unknown rendering mode.");
             if (f[0] == "feedback")
-                s->program.mode = ScriptMode::Feedback;
+                s->program->mode = ScriptMode::Feedback;
             if (f[0] == "grid")
-                s->program.mode = ScriptMode::Grid;
+                s->program->mode = ScriptMode::Grid;
         } else if (tag == "catalog" && f.size() == 1) {
             Numbers(f[0], s->order, d.family, d.revision);
             Require(d.family >= 1 && d.family <= 8 && d.revision > 0, "Invalid family or revision.");
         } else if (tag == "travel" && f.size() == 1 && f[0] == "tunnel") {
-            s->program.tunnelTravel = true;
+            s->program->tunnelTravel = true;
         } else if (tag == "palettes" && f.size() == 3) {
             for (unsigned i = 0; i < 3; ++i)
                 s->palettes[i] = Label(f[i]);
@@ -179,7 +184,7 @@ Item Parse(const fs::path& path) {
         for (unsigned i = 0; i < 3; ++i)
             d.profiles[i] = {640u << i, 360u << i, 32, 12, 0, 4, 96ull << 20, 1ull << 20};
     }
-    d.flags = ZP_EFFECT_READY | (s->program.mode == ScriptMode::Direct ? 0u : ZP_EFFECT_STATEFUL);
+    d.flags = ZP_EFFECT_READY | (s->program->mode == ScriptMode::Direct ? 0u : ZP_EFFECT_STATEFUL);
     s->key = "N" + std::to_string(d.id);
     d.key = s->key.c_str();
     d.name = s->name.c_str();
@@ -201,6 +206,7 @@ HMODULE CompileQueue(void* context) {
     SetThreadPriority(thread, THREAD_PRIORITY_BELOW_NORMAL);
     for (;;) {
         Item item;
+        std::shared_ptr<ScriptProgram> program;
         {
             std::lock_guard lock(job->owner->mutex);
             auto& queue = job->owner->queue;
@@ -209,11 +215,12 @@ HMODULE CompileQueue(void* context) {
                 break;
             }
             item = queue.front();
+            program = item->program;
             queue.erase(queue.begin());
         }
         HRESULT result = E_FAIL;
         try {
-            result = CompileScript(item->path, item->program);
+            result = CompileScript(item->path, *program);
         } catch (const std::exception& e) {
             ScriptDiagnostic(item->path, e.what());
         } catch (...) {
@@ -249,88 +256,119 @@ void Start(const Owner& store) {
         item->result.store(E_FAIL);
     store->queue.clear();
 }
+Item Milk(const fs::path& path) {
+    const auto filename = path.filename().wstring();
+    unsigned id = ProjectMId;
+    if (_wcsicmp(filename.c_str(), L"Resonant Tide.milk")) {
+        // HLSL IDs occupy the lower 31 bits. Use the filename, not the
+        // installation path or scan order, to remember a user's preset.
+        std::wstring folded(filename.size(), L' ');
+        if (!LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, filename.data(), int(filename.size()),
+                           folded.data(), int(folded.size()), nullptr, nullptr, 0)) throw std::runtime_error("Invalid preset filename.");
+        unsigned hash = 2166136261u;
+        for (auto ch : folded) hash = (hash ^ unsigned(ch)) * 16777619u;
+        id = 0x80000000u | (hash & 0x3fffffffu);
+    }
+    auto item = std::make_shared<Script>();
+    item->path = path;
+    item->name = path.stem().wstring() + L" (projectM)";
+    item->key = "M" + std::to_string(id);
+    item->controls[0] = {1, ZP_EFFECT_FLOAT, 0, 0, .25f, 2, .01f, 1, 0, L"Audio gain"};
+    item->definition = {id, 9, 1, ZP_EFFECT_READY | ZP_EFFECT_STATEFUL, item->key.c_str(),
+                        item->name.c_str(), item->controls.data(), 1, 0, {}, {}};
+    item->metadataHash = id;
+    return item;
+}
+bool PlainFile(const fs::path& path) {
+    const auto attrs = GetFileAttributesW(path.c_str());
+    return attrs != INVALID_FILE_ATTRIBUTES && !(attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
+}
 void Scan() {
     auto store = Storage();
     std::lock_guard scanning(store->scan);
-    wchar_t buf[32768];
-    const auto length =
-        GetModuleFileNameW(reinterpret_cast<HMODULE>(&__ImageBase), buf, DWORD(std::size(buf)));
-    if (!length || length >= std::size(buf))
-        return;
-    auto root = fs::path(buf).parent_path() / L"VizEffects";
-    std::error_code ec;
-    std::vector<fs::path> paths;
-    for (fs::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
-        const auto& path = it->path();
-        if (_wcsicmp(path.extension().c_str(), L".hlsl") || store->seen.count(path))
-            continue;
-        auto attrs = GetFileAttributesW(path.c_str());
-        if (!(attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
-            paths.push_back(path);
-    }
-    std::sort(paths.begin(), paths.end());
-    std::vector<Item> batch;
-    for (auto& path : paths) {
-        store->seen.insert(path);
-        try {
-            batch.push_back(Parse(path));
-        } catch (const std::exception& e) {
-            ScriptDiagnostic(path, e.what());
-        }
-    }
-    std::stable_sort(batch.begin(), batch.end(), [](auto& a, auto& b) { return a->order < b->order; });
+    const auto base = ModuleFolder();
+    if (base.empty()) return;
     const auto pack = ProjectMPaths::Locate();
-    if (fs::is_regular_file(pack.dll, ec)) {
-        std::vector<fs::path> presets;
-        for (fs::directory_iterator it(pack.presets, ec), end; !ec && it != end; it.increment(ec)) {
+    const bool hasProjectM = PlainFile(pack.dll);
+    const auto shared = SharedEffects();
+    std::vector<Item> next;
+    std::set<unsigned> ids;
+    auto collect = [&](const fs::path& folder, bool hlsl, bool milk, bool installed) {
+        std::error_code ec;
+        std::vector<fs::path> paths;
+        for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
             const auto& path = it->path();
-            if (_wcsicmp(path.extension().c_str(), L".milk") || store->seen.count(path)) continue;
-            auto attrs = GetFileAttributesW(path.c_str());
-            if (!(attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) presets.push_back(path);
+            const auto ext = path.extension();
+            if (((hlsl && !_wcsicmp(ext.c_str(), L".hlsl")) || (milk && !_wcsicmp(ext.c_str(), L".milk"))) && PlainFile(path))
+                paths.push_back(path);
         }
-        std::sort(presets.begin(), presets.end());
-        for (const auto& path : presets) {
-            const auto filename = path.filename().wstring();
-            unsigned id = ProjectMId;
-            if (_wcsicmp(filename.c_str(), L"Resonant Tide.milk")) {
-                // HLSL IDs occupy the lower 31 bits. Use the filename, not the
-                // installation path or scan order, to remember a user's preset.
-                std::wstring folded(filename.size(), L' ');
-                if (!LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, filename.data(), int(filename.size()),
-                                   folded.data(), int(folded.size()), nullptr, nullptr, 0)) continue;
-                unsigned hash = 2166136261u;
-                for (auto ch : folded) hash = (hash ^ unsigned(ch)) * 16777619u;
-                id = 0x80000000u | (hash & 0x3fffffffu);
+        std::sort(paths.begin(), paths.end());
+        for (const auto& path : paths) {
+            auto [pos, fresh] = store->parsed.try_emplace(path);
+            if (fresh) {
+                try {
+                    auto item = !_wcsicmp(path.extension().c_str(), L".milk") ? Milk(path) : Parse(path);
+                    item->definition.available = &item->visible;
+                    pos->second = std::move(item);
+                } catch (const std::exception& e) {
+                    ScriptDiagnostic(path, e.what());
+                }
             }
-            auto item = std::make_shared<Script>();
-            item->path = path;
-            item->name = path.stem().wstring() + L" (projectM)";
-            item->key = "M" + std::to_string(id);
-            item->controls[0] = {1, ZP_EFFECT_FLOAT, 0, 0, .25f, 2, .01f, 1, 0, L"Audio gain"};
-            item->definition = {id, 9, 1, ZP_EFFECT_READY | ZP_EFFECT_STATEFUL, item->key.c_str(),
-                                item->name.c_str(), item->controls.data(), 1, 0, {}, {}};
-            item->metadataHash = id;
-            batch.push_back(item);
-            store->seen.insert(path);
+            const auto& item = pos->second;
+            if (!item) continue;
+            const auto id = item->definition.id;
+            if (installed && !shared.empty() && PlainFile(HiddenSample(shared, id))) continue;
+            if (ids.insert(id).second) next.push_back(item);
+            else if (!installed) {
+                const auto old = std::find_if(next.begin(), next.end(), [&](const Item& entry) { return entry->definition.id == id; });
+                if ((*old)->path.parent_path().parent_path() != shared) *old = item;
+                else if (fresh) ScriptDiagnostic(path, "Duplicate effect ID.");
+            } else if (fresh) ScriptDiagnostic(path, "Duplicate effect ID.");
+        }
+    };
+    // Preserve installed catalog order. Removed samples stay hidden across installer repairs.
+    collect(base / L"VizEffects", true, false, true);
+    std::stable_sort(next.begin(), next.end(), [](const Item& a, const Item& b) { return a->order < b->order; });
+    if (hasProjectM) collect(pack.presets, false, true, true);
+    if (!shared.empty()) {
+        std::vector<fs::path> folders;
+        std::error_code ec;
+        for (fs::directory_iterator it(shared, ec), end; !ec && it != end; it.increment(ec)) {
+            if (IsImportFolder(it->path())) folders.push_back(it->path());
+        }
+        std::sort(folders.begin(), folders.end());
+        for (const auto& folder : folders) collect(folder, true, hasProjectM, false);
+    }
+    std::lock_guard lock(store->mutex);
+    if (next == store->ordered) return;
+    for (auto& old : store->ordered) {
+        if (std::find(next.begin(), next.end(), old) != next.end()) continue;
+        old->visible.store(false);
+        if (old->path.parent_path().parent_path() == shared) {
+            // Existing requests still hold the small parameter definition. Release potentially
+            // large bytecode when the last render instance or compiler job finishes with it.
+            store->retired.push_back(old);
+            old->program.reset();
+            store->parsed.erase(old->path);
         }
     }
-    std::vector<Item> duplicates;
-    {
-        std::lock_guard lock(store->mutex);
-        for (auto& item : batch) {
-            if (std::any_of(store->ordered.begin(), store->ordered.end(),
-                            [&](auto& old) { return old->definition.id == item->definition.id; })) {
-                duplicates.push_back(item);
-                continue;
-            }
-            store->ordered.push_back(item);
-            if (!IsProjectM(item->definition.id)) store->queue.push_back(item);
-            store->metadataHash = (store->metadataHash ^ item->metadataHash) * 16777619u;
+    auto& queue = store->queue;
+    queue.erase(std::remove_if(queue.begin(), queue.end(), [](const Item& item) {
+        if (item->visible.load()) return false;
+        item->scheduled = false;
+        return true;
+    }), queue.end());
+    store->metadataHash = 0;
+    for (auto& item : next) {
+        item->visible.store(true);
+        if (!IsProjectM(item->definition.id) && !item->scheduled) {
+            queue.push_back(item);
+            item->scheduled = true;
         }
-        Start(store);
+        store->metadataHash = (store->metadataHash ^ item->metadataHash) * 16777619u;
     }
-    for (auto& item : duplicates)
-        ScriptDiagnostic(item->path, "Duplicate effect ID.");
+    store->ordered.swap(next);
+    Start(store);
 }
 Library& Current() {
     static const bool initialized = [] {
@@ -341,6 +379,25 @@ Library& Current() {
     return *Storage();
 }
 } // namespace
+unsigned ReadEffectId(const fs::path& source) {
+    if (!_wcsicmp(source.extension().c_str(), L".hlsl")) return Parse(source)->definition.id;
+    if (_wcsicmp(source.extension().c_str(), L".milk")) throw std::runtime_error("Choose an .hlsl or .milk file.");
+    Require(PlainFile(ProjectMPaths::Locate().dll), "Install the projectM plugin to add MilkDrop presets.");
+    const auto size = fs::file_size(source);
+    Require(size && size <= 1024 * 1024, "A MilkDrop preset must be between 1 byte and 1 MiB.");
+    std::string data(static_cast<size_t>(size), '\0');
+    std::ifstream f(source, std::ios::binary);
+    Require(bool(f.read(data.data(), data.size())) && data.find("[preset00]") != data.npos,
+            "The file is missing a MilkDrop [preset00] section.");
+    return Milk(source)->definition.id;
+}
+fs::path EffectFile(unsigned id) {
+    auto& s = Current();
+    std::lock_guard lock(s.mutex);
+    for (auto& item : s.ordered)
+        if (item->definition.id == id) return item->path;
+    return {};
+}
 void ScriptFilterOpened() {
     auto store = Storage();
     std::lock_guard lock(store->mutex);
@@ -396,7 +453,7 @@ const wchar_t* ProjectMPresetPath(unsigned id) noexcept {
         if (item->definition.id == id && IsProjectM(id)) return item->path.c_str();
     return nullptr;
 }
-HRESULT GetScriptProgram(unsigned id, const ScriptProgram*& program) noexcept {
+HRESULT GetScriptProgram(unsigned id, std::shared_ptr<const ScriptProgram>& program, const Definition** definition) noexcept {
     program = nullptr;
     if (IsProjectM(id)) return ZP_E_EFFECT_NOT_AVAILABLE;
     auto& s = Current();
@@ -404,8 +461,10 @@ HRESULT GetScriptProgram(unsigned id, const ScriptProgram*& program) noexcept {
     for (auto& item : s.ordered)
         if (item->definition.id == id) {
             const auto hr = item->result.load(std::memory_order_acquire);
-            if (hr == S_OK)
-                program = &item->program;
+            if (hr == S_OK) {
+                program = item->program;
+                if (definition) *definition = &item->definition;
+            }
             if (hr == E_PENDING) {
                 auto pos = std::find(s.queue.begin(), s.queue.end(), item);
                 if (pos != s.queue.end())

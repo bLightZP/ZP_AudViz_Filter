@@ -566,6 +566,8 @@ STDMETHODIMP Filter::NonDelegatingQueryInterface(REFIID iid, void** result) {
         return GetInterface(static_cast<IZPAudVizControl*>(this), result);
     if (iid == IID_ISpecifyPropertyPages || iid == __uuidof(ISpecifyPropertyPages2))
         return GetInterface(static_cast<ISpecifyPropertyPages2*>(this), result);
+    if (iid == __uuidof(IPageEffectLibrary))
+        return GetInterface(static_cast<IPageEffectLibrary*>(this), result);
     if (iid == __uuidof(IPageSettings))
         return GetInterface(static_cast<IPageSettings*>(this), result);
     if (iid == IID_IZPAudVizEffects)
@@ -695,6 +697,7 @@ ZPAudVizConfiguration Filter::ConfigurationSnapshot() noexcept {
 }
 STDMETHODIMP Filter::ReadPageSettings(PageSettings* settings) {
     if (!settings) return E_POINTER;
+    effects::DiscoverScripts(); // Another host can change the shared library while this graph is open.
     std::lock_guard<std::recursive_mutex> control(controlMutex);
     CAutoLock guard(&lock_);
     settings->output = requestedConfiguration_;
@@ -2007,6 +2010,9 @@ void Filter::RenderLoop(std::shared_ptr<VideoSession> session) noexcept {
                     }
                 } else {
                     hr = gpu.RequestEffect(effectRequest, &effects_);
+                    // Removal can retire a script between Snapshot and this lookup.
+                    // Retry the newest request without treating that race as a device fault.
+                    if (FAILED(hr) && !effects_.Current(effectRequest.serial)) continue;
                     if (SUCCEEDED(hr)) {
                         hr = gpu.Submit(begin, end, gen, viewportProbe || !running || eos_, features, effectTime, !running,
                                         pcm ? &*pcm : nullptr);

@@ -16,14 +16,81 @@ public:
     STDMETHODIMP TranslateAccelerator(MSG*) override { return S_FALSE; }
 };
 
+// Route HKCR to the installer's disposable Classes tree in this process only.
+void RegistrationCatalogTest(Loaded& loaded, const wchar_t* fixture, const wchar_t* manifest) {
+    HKEY classes{};
+    Hr(HRESULT_FROM_WIN32(RegOpenKeyExW(HKEY_CURRENT_USER, fixture, 0, KEY_READ, &classes)), "open private Classes root");
+    struct Restore {
+        HKEY key;
+        ~Restore() { RegOverridePredefKey(HKEY_CLASSES_ROOT, nullptr); RegCloseKey(key); }
+    } restore{classes};
+    // COM class activation can consult RPCSS outside the redirected registry.
+    // Isolate activation using the two class mappings read back from the test installation.
+    ACTCTXW context{sizeof(context)};
+    context.lpSource = manifest;
+    HANDLE activation = CreateActCtxW(&context);
+    Check(activation != INVALID_HANDLE_VALUE, "isolated installed class mappings");
+    struct Activation {
+        HANDLE handle;
+        ULONG_PTR cookie{};
+        ~Activation() { if (cookie) DeactivateActCtx(0, cookie); ReleaseActCtx(handle); }
+    } active{activation};
+    Check(ActivateActCtx(activation, &active.cookie) != FALSE, "activate private class mappings");
+    ComPtr<ICreateDevEnum> devices;
+    Hr(CoCreateInstance(CLSID_SystemDeviceEnum, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&devices)), "system device enumerator");
+    Hr(HRESULT_FROM_WIN32(RegOverridePredefKey(HKEY_CLASSES_ROOT, classes)), "isolate DirectShow categories");
+    ComPtr<IEnumMoniker> rows;
+    Check(devices->CreateClassEnumerator(CLSID_LegacyAmFilterCategory, &rows, 0) == S_OK, "DirectShow Filters enumeration");
+    unsigned matches = 0;
+    ComPtr<IMoniker> item;
+    while (rows->Next(1, item.ReleaseAndGetAddressOf(), nullptr) == S_OK) {
+        ComPtr<IPropertyBag> properties;
+        Hr(item->BindToStorage(nullptr, nullptr, IID_PPV_ARGS(&properties)), "read DirectShow moniker");
+        VARIANT id{};
+        const HRESULT hr = properties->Read(L"CLSID", &id, nullptr);
+        CLSID clsid{};
+        const bool ours = SUCCEEDED(hr) && id.vt == VT_BSTR && SUCCEEDED(CLSIDFromString(id.bstrVal, &clsid)) && clsid == CLSID_ZPAudViz;
+        VariantClear(&id);
+        if (!ours) continue;
+        VARIANT name{};
+        Hr(properties->Read(L"FriendlyName", &name, nullptr), "moniker friendly name");
+        const bool named = name.vt == VT_BSTR && wcscmp(name.bstrVal, L"ZP AudViz") == 0;
+        VariantClear(&name);
+        Check(named, "filter is listed by name");
+        ComPtr<IBaseFilter> filter;
+        Hr(item->BindToObject(nullptr, nullptr, IID_PPV_ARGS(&filter)), "activate enumerated filter");
+        ComPtr<ISpecifyPropertyPages> pages;
+        Hr(filter.As(&pages), "filter property pages");
+        CAUUID list{};
+        Hr(pages->GetPages(&list), "property page CLSID");
+        const bool correct = list.cElems == 1 && list.pElems[0] == CLSID_ZPAudVizPropertyPage;
+        CoTaskMemFree(list.pElems);
+        Check(correct, "expected page class");
+        ComPtr<IPropertyPage> page;
+        Hr(CoCreateInstance(CLSID_ZPAudVizPropertyPage, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&page)), "activate registered page");
+        for (IUnknown* object : {static_cast<IUnknown*>(filter.Get()), static_cast<IUnknown*>(page.Get())}) {
+            HMODULE server{};
+            const auto method = (*reinterpret_cast<void***>(object))[0];
+            Check(GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                  reinterpret_cast<LPCWSTR>(method), &server) && server == loaded.module, "COM activation resolved the fixture DLL");
+        }
+        ++matches;
+    }
+    Check(matches == 1, "one AudViz filter moniker");
+}
+
 void PropertyPageTest(Loaded& loaded) {
     // Exercise COM installation in the harness's private HKCU only.
     // Existing volatile parent keys require all child keys to be volatile.
     constexpr wchar_t server[] = L"Software\\Classes\\CLSID\\{78309286-3529-4658-8127-773263B316C1}\\InprocServer32";
     HKEY key;
-    Hr(HRESULT_FROM_WIN32(RegCreateKeyExW(HKEY_CURRENT_USER, server, 0, nullptr, REG_OPTION_VOLATILE,
-           KEY_ALL_ACCESS, nullptr, &key, nullptr)), "private property page registration");
-    RegCloseKey(key);
+    for (const auto* subkey : {static_cast<const wchar_t*>(server),
+         L"Software\\Classes\\CLSID\\{E8DCDF26-7B71-4275-B4C7-22848D2BEB34}\\InprocServer32",
+         L"Software\\Classes\\CLSID\\{083863F1-70DE-11D0-BD40-00A0C911CE86}\\Instance\\{E8DCDF26-7B71-4275-B4C7-22848D2BEB34}"}) {
+        Hr(HRESULT_FROM_WIN32(RegCreateKeyExW(HKEY_CURRENT_USER, subkey, 0, nullptr, REG_OPTION_VOLATILE,
+               KEY_ALL_ACCESS, nullptr, &key, nullptr)), "private registration keys");
+        RegCloseKey(key);
+    }
     auto reg = reinterpret_cast<HRESULT(WINAPI*)()>(GetProcAddress(loaded.module, "DllRegisterServer"));
     auto unreg = reinterpret_cast<HRESULT(WINAPI*)()>(GetProcAddress(loaded.module, "DllUnregisterServer"));
     Check(reg && unreg, "installer entry points");
@@ -34,8 +101,19 @@ void PropertyPageTest(Loaded& loaded) {
     Hr(HRESULT_FROM_WIN32(RegGetValueW(HKEY_CURRENT_USER, server, nullptr, RRF_RT_REG_SZ, nullptr,
                                        registered, &bytes)), "registered page path");
     Check(!_wcsicmp(registered, module), "registered matching DLL");
+    constexpr wchar_t instance[] = L"Software\\Classes\\CLSID\\{083863F1-70DE-11D0-BD40-00A0C911CE86}\\Instance\\{E8DCDF26-7B71-4275-B4C7-22848D2BEB34}";
+    constexpr wchar_t filterServer[] = L"Software\\Classes\\CLSID\\{E8DCDF26-7B71-4275-B4C7-22848D2BEB34}\\InprocServer32";
+    bytes = sizeof(registered);
+    Hr(HRESULT_FROM_WIN32(RegGetValueW(HKEY_CURRENT_USER, filterServer, nullptr, RRF_RT_REG_SZ, nullptr,
+                                      registered, &bytes)), "manual filter registration");
+    Check(!_wcsicmp(registered, module), "matching filter path");
+    bytes = 0;
+    Hr(HRESULT_FROM_WIN32(RegGetValueW(HKEY_CURRENT_USER, instance, L"FilterData", RRF_RT_REG_BINARY, nullptr,
+                                      nullptr, &bytes)), "manual Filter Mapper registration");
+    Check(bytes > 12, "serialized pin types");
     Hr(unreg(), "unregister page");
     Hr(unreg(), "idempotent unregistration");
+    Check(RegOpenKeyExW(HKEY_CURRENT_USER, instance, 0, KEY_READ, &key) == ERROR_FILE_NOT_FOUND, "removed filter moniker");
     Check(RegOpenKeyExW(HKEY_CURRENT_USER, server, 0, KEY_READ, &key) == ERROR_FILE_NOT_FOUND, "removed page registration");
 
     PageSite site;

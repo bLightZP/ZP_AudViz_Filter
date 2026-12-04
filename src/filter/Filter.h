@@ -133,6 +133,7 @@ class VideoOutput final : public CBaseOutputPin {
 class Filter final : public CBaseFilter,
                      public ISpecifyPropertyPages2,
                      public IPageSettings,
+                     public IPageEffectLibrary,
                      public IZPAudVizControl,
                      public IZPAudVizViewport,
                      public IZPAudVizEffects
@@ -162,6 +163,8 @@ class Filter final : public CBaseFilter,
     STDMETHODIMP SetConfiguration(const ZPAudVizConfiguration* value) override;
     STDMETHODIMP GetPages(CAUUID* pages) override;
     STDMETHODIMP CreatePage(REFGUID clsid, IPropertyPage** page) override;
+    STDMETHODIMP AddLibraryEffect(LPCWSTR path, unsigned* id, LPWSTR error, unsigned capacity) override;
+    STDMETHODIMP RemoveLibraryEffect(unsigned id, LPWSTR error, unsigned capacity) override;
     STDMETHODIMP ReadPageSettings(PageSettings* settings) override;
     STDMETHODIMP ApplyPageSettings(const PageSettings& baseline, const PageSettings& edits) override;
     STDMETHODIMP GetStatus(ZPAudVizStatus* value) override;

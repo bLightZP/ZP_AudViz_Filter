@@ -95,16 +95,18 @@ Runtime ownership and software verification are specified in [Runtime-Resilience
 
 Query the filter for `ISpecifyPropertyPages`. `GetPages` returns one CLSID, `{78309286-3529-4658-8127-773263B316C1}`. Free the returned array with `CoTaskMemFree`. The page implements `IPropertyPage` and edits one live filter. Open it on the owning engine's UI thread. [DirectShow property-frame example](https://learn.microsoft.com/en-us/windows/win32/directshow/displaying-a-filters-property-pages)
 
-**Standard COM hosts.** An installer can register the page for the current user by calling the matching DLL's `DllRegisterServer`. Call `DllUnregisterServer` on uninstall. For manual installation from a 64-bit command prompt, the commands below use the installed filter paths. Use `/u` for removal.
+**Standard COM hosts.** Manual registration installs the filter, its property page and its DirectShow category entry for the current user. Call `DllUnregisterServer` on uninstall. For manual installation from a 64-bit command prompt, the commands below use the installed filter paths. Use `/u` for removal.
 
 ~~~cmd
 %SystemRoot%\SysWOW64\regsvr32.exe "C:\path\to\x86\ZPAudViz.dll"
 %SystemRoot%\System32\regsvr32.exe "C:\path\to\x64\ZPAudViz.dll"
 ~~~
 
-Each manual call sets the page's `InprocServer32` and apartment threading model under `HKCU\Software\Classes\CLSID` in the matching registry view. The NSIS installer registers the filter and its page under `HKLM\Software\Classes\CLSID` in each supported architecture's view. A host can pass the enumerated page CLSID to `OleCreatePropertyFrame`.
+Setup registers both COM classes in the machine registry for each supported architecture. Manual registration uses the current user's registry view. Both publish **ZP AudViz** under CLSID_LegacyAmFilterCategory with an audio input, an audio output, and an RGB32 video output. Its MERIT_DO_NOT_USE setting supports explicit selection and keeps it out of automatic graph building. Setup also clears missing local AudViz server overrides for the installing account. A host can enumerate the category with ICreateDevEnum, bind the filter moniker, and pass the page CLSID to OleCreatePropertyFrame.
 
 **Registration-free hosts.** Query the filter for `ISpecifyPropertyPages2` (`{03481710-D73E-4674-839F-03EDE2D60ED8}`) and call `CreatePage` with the enumerated CLSID. A host that owns the loaded module can also pass the CLSID to that DLL's `DllGetClassObject` and request `IID_IPropertyPage` from its factory. Supply the live filter through `IPropertyPage::SetObjects` and host the returned child page. Release the page, site and factory before unloading the DLL. Existing control and effect interface layouts are unchanged.
+
+**Manage effects** adds or removes effects immediately for everyone on this PC. Stereo Ribbon is always available. Adding a file copies it into `%ProgramData%\ZP AudViz Effects`, shared by 32-bit and 64-bit hosts. Removing a user-added effect deletes its imported copy. Removing an installed sample hides it across the system. The bundled originals stay in the installation folder. Add the original file again to restore it. Removing the active effect switches playback to Stereo Ribbon. Setup, repair and uninstall leave the shared library intact.
 
 **Settings.** The page lists effects installed for the connected filter. Choose an effect, then a parameter to edit its value or named palette. Native effects expose quality profiles. ProjectM renders at the negotiated size. Reset effect controls stages that effect's defaults. Apply remembers the selection and each edited effect's quality, parameter values and palette for the current Windows user. Selecting an effect again on the page recalls its tuning. Cancel discards unapplied edits. Both engine architectures use the same preferences. Saved controls are matched by stable parameter ID and checked against the current script's range and type.
 

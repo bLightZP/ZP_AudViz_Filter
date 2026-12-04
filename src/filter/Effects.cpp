@@ -1,5 +1,6 @@
 #include "filter/Filter.h"
 #include "effects/Scripts.h"
+#include "effects/EffectLibrary.h"
 namespace zp {
 namespace {
 constexpr wchar_t preferenceKey[] = L"Software\\Inmatrix\\ZPAudViz";
@@ -42,6 +43,30 @@ effects::Tuning Filter::ReadRememberedEffect() noexcept {
                      nullptr, &id, &bytes) != ERROR_SUCCESS)
         id = ZP_EFFECT_RIBBON;
     return ReadEffectTuning(id);
+}
+STDMETHODIMP Filter::AddLibraryEffect(LPCWSTR path, unsigned* id, LPWSTR error, unsigned capacity) {
+    if (!path || !id || !error || !capacity) return E_INVALIDARG;
+    *id = 0;
+    try {
+        const auto reason = effects::ImportEffect(path, *id);
+        wcsncpy_s(error, capacity, reason.c_str(), _TRUNCATE);
+        return reason.empty() ? S_OK : E_FAIL;
+    } catch (...) { return E_OUTOFMEMORY; }
+}
+STDMETHODIMP Filter::RemoveLibraryEffect(unsigned id, LPWSTR error, unsigned capacity) {
+    if (!error || !capacity) return E_INVALIDARG;
+    try {
+        const auto reason = effects::RemoveEffect(id);
+        wcsncpy_s(error, capacity, reason.c_str(), _TRUNCATE);
+        if (!reason.empty()) return E_FAIL;
+        std::lock_guard<std::mutex> lock(selectionMutex);
+        DWORD saved = 0, bytes = sizeof(saved);
+        if (RegGetValueW(HKEY_CURRENT_USER, preferenceKey, lastEffect, RRF_RT_REG_DWORD, nullptr,
+                         &saved, &bytes) == ERROR_SUCCESS && saved == id)
+            RememberEffect(ZP_EFFECT_RIBBON);
+        queueChanged_.notify_all();
+        return S_OK;
+    } catch (...) { return E_OUTOFMEMORY; }
 }
 STDMETHODIMP Filter::GetCatalog(ZPEffectCatalogInfo* info) {
     if (!info)

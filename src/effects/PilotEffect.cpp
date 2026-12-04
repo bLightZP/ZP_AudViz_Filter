@@ -12,9 +12,9 @@ float Safe(float value, float low = 0, float high = 1) noexcept {
     return std::isfinite(value) ? std::clamp(value, low, high) : 0;
 }
 } // namespace
-PilotEffect::PilotEffect(Context context, const Request& request, const ScriptProgram& program) noexcept
-    : context_(context), initial_(request), program_(program),
-      profile_(Find(request.id)->profiles[request.quality]), resources_(context, profile_.gpuBytes) {
+PilotEffect::PilotEffect(Context context, const Request& request, std::shared_ptr<const ScriptProgram> program, const Profile& profile) noexcept
+    : context_(context), initial_(request), program_(std::move(program)),
+      profile_(profile), resources_(context, profile_.gpuBytes) {
     ResizeOutput(context.width, context.height);
     std::copy_n(request.values.begin(), 4, frame_.controls.begin());
     frame_.limits = {float(profile_.raySteps), float(profile_.iterations), float(profile_.particles),
@@ -52,9 +52,9 @@ HRESULT PilotEffect::PrepareStep() noexcept {
         return Step(resources_.Buffer(constants_, sizeof(PilotFrame), D3D11_BIND_CONSTANT_BUFFER));
     case 1:
         return Step(
-            device->CreateVertexShader(program_.vertex.data(), program_.vertex.size(), nullptr, &vs_));
+            device->CreateVertexShader(program_->vertex.data(), program_->vertex.size(), nullptr, &vs_));
     case 2:
-        return Step(device->CreatePixelShader(program_.compose.data(), program_.compose.size(), nullptr,
+        return Step(device->CreatePixelShader(program_->compose.data(), program_->compose.size(), nullptr,
                                               &composePs_));
     case 3: {
         D3D11_SAMPLER_DESC d{};
@@ -73,17 +73,17 @@ HRESULT PilotEffect::PrepareStep() noexcept {
         return Step(device->CreateRasterizerState(&d, &raster_));
     }
     case 5:
-        if (program_.mode == ScriptMode::Direct)
+        if (program_->mode == ScriptMode::Direct)
             return S_OK;
         return Step(
-            device->CreatePixelShader(program_.update.data(), program_.update.size(), nullptr, &updatePs_));
+            device->CreatePixelShader(program_->update.data(), program_->update.size(), nullptr, &updatePs_));
     case 6:
     case 7:
         return Step(resources_.Texture(state_[step_ - 7], width_, height_));
     case 8:
-        if (program_.mode == ScriptMode::Grid)
+        if (program_->mode == ScriptMode::Grid)
             return Step(
-                device->CreatePixelShader(program_.seed.data(), program_.seed.size(), nullptr, &seedPs_));
+                device->CreatePixelShader(program_->seed.data(), program_->seed.size(), nullptr, &seedPs_));
     }
     return S_OK;
 }
@@ -178,7 +178,7 @@ void PilotEffect::Features(const Input& input) noexcept {
     music_.Update(f, dt, input.reset);
     if (input.reset || dt > 0)
         pulse_.Update(music_.onset, dt, input.reset);
-    if (program_.mode == ScriptMode::Feedback) {
+    if (program_->mode == ScriptMode::Feedback) {
         // Move the light rig to a new pose every four detected attacks. Keep two
         // circular coordinates so the blend across the last pose is continuous.
         if (input.reset) {
@@ -212,9 +212,9 @@ void PilotEffect::Features(const Input& input) noexcept {
                                        : motionPhases_[i] + dt * (i ? .11 : .07) * (.12 + music_.drive * 1.2);
     colorPhase_ =
         input.reset ? t * .035 + seed : colorPhase_ + dt * (.018 + music_.energy * .06 + music_.drive * .65);
-    const double travelRate = program_.tunnelTravel ? (*input.values)[2] * .8 : .1;
-    const double travelDirection = program_.tunnelTravel ? 1.0 - music_.accents[0] * 1.8 : 1.0;
-    const double travelPeriod = program_.tunnelTravel ? 64.0 : 1.0;
+    const double travelRate = program_->tunnelTravel ? (*input.values)[2] * .8 : .1;
+    const double travelDirection = program_->tunnelTravel ? 1.0 - music_.accents[0] * 1.8 : 1.0;
+    const double travelPeriod = program_->tunnelTravel ? 64.0 : 1.0;
     tunnelTravel_ =
         std::fmod(input.reset ? t * travelRate : tunnelTravel_ + dt * travelRate * speed * travelDirection,
                   travelPeriod);
@@ -242,7 +242,7 @@ HRESULT PilotEffect::Render(ID3D11RenderTargetView* output, const Input& input) 
     Bind();
     Features(input);
     Upload();
-    if (program_.mode != ScriptMode::Direct) {
+    if (program_->mode != ScriptMode::Direct) {
         if (input.reset) {
             accumulator_ = 0;
             current_ = 0;
@@ -253,7 +253,7 @@ HRESULT PilotEffect::Render(ID3D11RenderTargetView* output, const Input& input) 
                 Draw(state_[0].output.Get(), width_, height_, seedPs_.Get());
         }
         unsigned steps = frame_.viewport[3] > 0 ? 1 : 0;
-        if (program_.mode == ScriptMode::Grid) {
+        if (program_->mode == ScriptMode::Grid) {
             constexpr float step = 1.0f / 60;
             const auto cap = std::clamp(profile_.substeps, 1u, 4u);
             accumulator_ = std::min(step * cap, accumulator_ + frame_.viewport[3]);

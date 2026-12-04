@@ -74,6 +74,7 @@ HRESULT GpuScene::Initialize(std::uint32_t width, std::uint32_t height, std::uin
     if (FAILED(hr)) return hr;
     effects::State defaults;
     activeRequest_ = defaults.Snapshot(seed);
+    activeDefinition_ = effects::Find(activeRequest_.id);
     desired_ = activeRequest_;
     smoothed_ = activeRequest_.values;
     try {
@@ -164,7 +165,8 @@ HRESULT GpuScene::ValidateDeviceMessages() const noexcept {
     }
 }
 HRESULT GpuScene::RequestEffect(const effects::Request& request, const effects::State* latest) noexcept {
-    if (!effects::Find(request.id) || request.quality > 2)
+    const auto* definition = effects::Find(request.id);
+    if (!definition || request.quality > 2)
         return E_INVALIDARG;
     desired_ = request;
     latest_ = latest;
@@ -186,12 +188,14 @@ void GpuScene::Apply(std::int64_t time) noexcept {
     bool structural = desired_.reset || desired_.id != activeRequest_.id ||
                       desired_.quality != activeRequest_.quality || desired_.seed != activeRequest_.seed;
     const auto* definition = effects::Find(desired_.id);
+    if (!definition) { fail(ZP_E_EFFECT_NOT_AVAILABLE); return; }
     if (!structural)
         for (unsigned i = 0; i < definition->parameterCount; ++i)
             structural |= (definition->parameters[i].flags & ZP_EFFECT_STRUCTURAL) &&
                           desired_.values[i] != activeRequest_.values[i];
     if (!structural) {
         preparing_.reset();
+        activeDefinition_ = definition;
         activeRequest_ = desired_;
         status_.serial = desired_.serial;
         status_.result = S_OK;
@@ -207,7 +211,7 @@ void GpuScene::Apply(std::int64_t time) noexcept {
             return;
         }
         if (desired_.id != ZP_EFFECT_RIBBON && !effects::IsProjectM(desired_.id) && (!preparing_ || preparingRequest_.serial != desired_.serial)) {
-            const effects::ScriptProgram* program = nullptr;
+            std::shared_ptr<const effects::ScriptProgram> program;
             const auto ready = effects::GetScriptProgram(desired_.id, program);
             if (ready == E_PENDING) {
                 preparing_.reset();
@@ -239,6 +243,7 @@ void GpuScene::Apply(std::int64_t time) noexcept {
             return;
         }
         active_ = std::move(preparing_);
+        activeDefinition_ = definition;
         activeRequest_ = desired_;
         smoothed_ = desired_.values;
         resetEffect_ = true;
@@ -291,7 +296,7 @@ HRESULT GpuScene::Submit(std::int64_t start, std::int64_t stop, std::uint64_t ge
         if (FAILED(hr)) return hr;
     } else {
         status_.activeId = activeRequest_.id;
-        const auto* definition = effects::Find(activeRequest_.id);
+        const auto* definition = activeDefinition_;
         const auto blend = reset ? 1.0f : 1 - std::exp(-dt / 0.12f);
         for (unsigned i = 0; i < definition->parameterCount; ++i)
             smoothed_[i] = definition->parameters[i].type == ZP_EFFECT_INTEGER

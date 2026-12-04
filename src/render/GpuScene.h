@@ -55,6 +55,7 @@ class GpuScene {
     };
     std::array<Slot, 3> slots_;
     std::unique_ptr<effects::NativeEffect> active_, preparing_;
+    const effects::Definition* activeDefinition_{};
     effects::Request activeRequest_, desired_, preparingRequest_;
     const effects::State* latest_ = nullptr;
     effects::RenderStatus status_;

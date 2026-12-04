@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(ZPAudViz VERSION 1.0.0 LANGUAGES C CXX RC)
+project(ZPAudViz VERSION 1.0.1 LANGUAGES C CXX RC)
 if(NOT WIN32 OR NOT MSVC)
   message(FATAL_ERROR "Windows/MSVC is required. Use Build.ps1.")
 endif()
@@ -22,6 +22,13 @@ set(base_dir "${CMAKE_CURRENT_SOURCE_DIR}/third_party/directshow_baseclasses")
 # DirectShow's provider first, including when multiple static targets need it.
 add_library(dshow_guids INTERFACE)
 target_link_libraries(dshow_guids INTERFACE strmiids uuid)
+add_executable(generate_filter_data tools/GenerateFilterData.cpp)
+target_link_libraries(generate_filter_data PRIVATE dshow_guids ole32)
+set(filter_data_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
+add_custom_command(OUTPUT "${filter_data_dir}/filter_data.h" "${filter_data_dir}/filter_data.nsh"
+  COMMAND generate_filter_data "${filter_data_dir}/filter_data.h" "${filter_data_dir}/filter_data.nsh"
+  DEPENDS generate_filter_data VERBATIM)
+add_custom_target(filter_registration_data DEPENDS "${filter_data_dir}/filter_data.h" "${filter_data_dir}/filter_data.nsh")
 add_library(dshow_base STATIC
   ${base_dir}/amfilter.cpp ${base_dir}/combase.cpp ${base_dir}/mtype.cpp
   ${base_dir}/wxdebug.cpp ${base_dir}/wxutil.cpp ${base_dir}/wxlist.cpp
@@ -80,10 +87,10 @@ option(ZP_BUILD_PROJECTM "Build the optional open-source projectM plugin" ON)
 if(ZP_BUILD_PROJECTM)
   add_subdirectory(plugins/projectM _build/projectm-adapter)
 endif()
-add_library(audviz_effects STATIC src/effects/Catalog.cpp src/effects/State.cpp src/effects/Scripts.cpp src/effects/ScriptCompiler.cpp
+add_library(audviz_effects STATIC src/effects/Catalog.cpp src/effects/State.cpp src/effects/Scripts.cpp src/effects/EffectLibrary.cpp src/effects/ScriptCompiler.cpp
   "${CMAKE_CURRENT_BINARY_DIR}/generated/effect_catalog.h")
 add_dependencies(audviz_effects stage_viz_effects)
-target_link_libraries(audviz_effects PUBLIC bcrypt d3dcompiler)
+target_link_libraries(audviz_effects PUBLIC bcrypt d3dcompiler ole32 advapi32)
 target_include_directories(audviz_effects PUBLIC include src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_definitions(audviz_effects PUBLIC NOMINMAX)
 target_compile_options(audviz_effects PRIVATE /W4 /EHsc /permissive- /utf-8)
@@ -95,13 +102,15 @@ target_compile_options(audviz_render PRIVATE /W4 /EHsc /permissive- /utf-8)
 target_link_libraries(audviz_render PUBLIC audviz_effects d3d11 dxgi)
 set_source_files_properties(src/filter/Notices.rc PROPERTIES OBJECT_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/third_party/audiofilus/Audiofilus-LICENSE.txt")
+configure_file(src/filter/Version.rc.in "${CMAKE_CURRENT_BINARY_DIR}/generated/Version.rc" @ONLY)
 foreach(filter_target ZPAudViz ZPAudVizTest)
 add_library(${filter_target} SHARED src/filter/Filter.cpp src/filter/Effects.cpp src/filter/Seeking.cpp src/filter/Exports.cpp
-  src/filter/PropertyPage.cpp src/filter/PropertyPage.rc src/transport/SampleCopy.cpp src/filter/ZPAudViz.def src/filter/Notices.rc)
+  src/filter/PropertyPage.cpp src/filter/EffectManager.cpp src/filter/PropertyPage.rc src/transport/SampleCopy.cpp src/filter/ZPAudViz.def src/filter/Notices.rc "${CMAKE_CURRENT_BINARY_DIR}/generated/Version.rc")
 target_include_directories(${filter_target} PRIVATE include src third_party/audiofilus "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_options(${filter_target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/W4;/EHsc;/permissive-;/utf-8>")
 target_compile_definitions(${filter_target} PRIVATE NOMINMAX)
-target_link_libraries(${filter_target} PRIVATE dshow_base audviz_render)
+add_dependencies(${filter_target} filter_registration_data)
+target_link_libraries(${filter_target} PRIVATE dshow_base audviz_render comdlg32)
 # Incremental linking can retain a previously selected conflicting SDK GUID.
 target_link_options(${filter_target} PRIVATE /DEBUG /INCREMENTAL:NO)
 endforeach()
@@ -165,6 +174,9 @@ if(ZP_BUILD_PROJECTM)
   add_test(NAME projectm_green_graph_sync COMMAND audviz_tests "$<TARGET_FILE:ZPAudViz>" projectm-sync 0x804861c1)
   add_test(NAME projectm_pack COMMAND "${WINDOWS_POWERSHELL}" -NoProfile -ExecutionPolicy Bypass
       -File "${CMAKE_CURRENT_SOURCE_DIR}/tools/Test-ProjectMPack.ps1" -BuildDirectory "${CMAKE_CURRENT_BINARY_DIR}")
+  add_test(NAME effect_library COMMAND "${WINDOWS_POWERSHELL}" -NoProfile -ExecutionPolicy Bypass -File
+    "${CMAKE_CURRENT_SOURCE_DIR}/tools/Test-EffectLibrary.ps1" -BuildDirectory "${CMAKE_CURRENT_BINARY_DIR}")
+  set_tests_properties(effect_library PROPERTIES TIMEOUT 90 LABELS correctness)
   set_tests_properties(projectm_sync projectm_graph_sync projectm_green_graph_sync projectm_pack PROPERTIES TIMEOUT 90 LABELS correctness)
 endif()
 add_test(NAME effect_renderer COMMAND scene_tests effects)

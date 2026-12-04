@@ -1,4 +1,5 @@
 #include "effects/ScriptCompiler.h"
+#include "effects/ProjectMPaths.h"
 #include <bcrypt.h>
 #include <d3dcompiler.h>
 #include <wrl/client.h>
@@ -7,6 +8,7 @@
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <set>
 
 namespace zp::effects {
 namespace fs = std::filesystem;
@@ -36,25 +38,30 @@ void AddSource(std::string& input, const std::string& name, const Bytes& bytes) 
     input.append(reinterpret_cast<const char*>(bytes.data()), bytes.size());
 }
 class Includes final : public ID3DInclude {
-    fs::path root_;
+    fs::path root_, destination_;
     size_t total_ = 0;
+    struct IgnoreCase { bool operator()(const fs::path& a, const fs::path& b) const { return _wcsicmp(a.c_str(), b.c_str()) < 0; } };
+    std::set<fs::path, IgnoreCase> copied_;
 
   public:
     std::string dependencies;
-    explicit Includes(fs::path root) : root_(std::move(root)) {}
+    explicit Includes(fs::path root, fs::path destination = {}) : root_(std::move(root)), destination_(std::move(destination)) {}
     HRESULT STDMETHODCALLTYPE Open(D3D_INCLUDE_TYPE, LPCSTR name, LPCVOID, LPCVOID* data,
                                    UINT* size) override {
         try {
             fs::path leaf = fs::u8path(name);
-            if (leaf != leaf.filename() || leaf.extension() != L".hlsli" || leaf.has_root_name())
+            if (leaf != leaf.filename() || leaf.extension() != L".hlsli" || leaf.has_root_name() || leaf.native().find(L':') != std::wstring::npos)
                 return E_INVALIDARG;
             auto path = root_ / leaf;
+            if (!destination_.empty() && !fs::exists(path)) path = ModuleFolder() / L"VizEffects" / leaf;
             if (GetFileAttributesW(path.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT)
                 return E_ACCESSDENIED;
             auto bytes = Read(path, sourceLimit);
             total_ += bytes.size();
             if (bytes.empty() || total_ > 4 * sourceLimit)
                 return E_FAIL;
+            if (!destination_.empty() && copied_.insert(leaf).second)
+                WriteNewFile(destination_ / leaf, bytes.data(), static_cast<DWORD>(bytes.size()));
             StripBom(bytes);
             if (bytes.empty())
                 return E_FAIL;
@@ -153,6 +160,22 @@ struct CacheLock {
     }
 };
 } // namespace
+void WriteNewFile(const fs::path& path, const void* bytes, DWORD size) {
+    const auto file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) throw std::runtime_error("Cannot create the imported file.");
+    DWORD written{};
+    const auto ok = WriteFile(file, bytes, size, &written, nullptr);
+    if (!CloseHandle(file) || !ok || written != size) throw std::runtime_error("Could not save the complete effect file.");
+}
+void CopyShaderIncludes(const fs::path& source, const fs::path& destination) {
+    auto bytes = Read(destination / source.filename(), sourceLimit);
+    StripBom(bytes);
+    Includes includes(source.parent_path(), destination);
+    ComPtr<ID3DBlob> expanded, errors;
+    const auto hr = bytes.empty() ? E_FAIL : D3DPreprocess(bytes.data(), bytes.size(),
+        source.filename().u8string().c_str(), nullptr, &includes, &expanded, &errors);
+    if (FAILED(hr)) throw std::runtime_error("Cannot preprocess the shader. Check its #include files and preprocessor directives.");
+}
 fs::path ShaderCache() {
     wchar_t buffer[32768];
     const auto size = GetEnvironmentVariableW(L"LOCALAPPDATA", buffer, static_cast<DWORD>(std::size(buffer)));

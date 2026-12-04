@@ -1,6 +1,7 @@
 #pragma once
 #include "ZPAudVizEffects.h"
 #include <array>
+#include <atomic>
 namespace zp::effects {
 inline constexpr unsigned MaxParameters = 8;
 struct Parameter {
@@ -21,6 +22,7 @@ struct Definition {
     unsigned parameterCount, paletteParameter;
     std::array<const wchar_t*, 3> palettes;
     std::array<Profile, 3> profiles;
+    const std::atomic<bool>* available = nullptr;
 };
 const Definition* Find(unsigned id, bool includePlanned = false) noexcept;
 const Definition* At(unsigned availableIndex) noexcept;

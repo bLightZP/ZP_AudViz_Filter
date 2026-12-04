@@ -1189,6 +1189,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
 #include "ViewportCases.h"
 #include "ProjectMCases.h"
 #include "PropertyPageCases.h"
+#include "EffectLibraryCases.h"
 #include "MpcPerformanceCases.h"
 void RendererTest(Loaded& loaded, const std::wstring& renderer, int width, int height, int seconds,
                   bool nativeWindow = false) {
@@ -1489,6 +1490,12 @@ int wmain(int argc, wchar_t** argv) {
             << "audviz_tests <absolute DLL> factory|graph|renderer [evr|madvr|mpcvr width height seconds]\n";
         return 2;
     }
+    // The modal-dialog regression test runs on its own invisible desktop.
+    if (!wcscmp(argv[2], L"library-use")) {
+        const auto name = L"AudVizLibraryTest-" + std::to_wstring(GetCurrentProcessId());
+        auto desktop = CreateDesktopW(name.c_str(), nullptr, nullptr, 0, GENERIC_ALL, nullptr);
+        if (!desktop || !SetThreadDesktop(desktop)) return 2;
+    }
     const auto com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     if (FAILED(com))
         return 2;
@@ -1498,12 +1505,16 @@ int wmain(int argc, wchar_t** argv) {
         Loaded loaded(argv[1]);
         std::wstring mode = argv[2];
         std::unique_ptr<MpcTestProfile> isolatedPreferences;
-        if (mode != L"mpc-throughput" && mode != L"mpc-orientation" && mode != L"projectm-mpc" && mode != L"renderer" && mode != L"file")
+        if (mode != L"registration-catalog" && mode != L"mpc-throughput" && mode != L"mpc-orientation" && mode != L"projectm-mpc" && mode != L"renderer" && mode != L"file")
             isolatedPreferences = std::make_unique<MpcTestProfile>(11);
         if (mode == L"factory")
             FactoryTest(loaded);
+        else if (mode == L"registration-catalog" && argc == 5)
+            RegistrationCatalogTest(loaded, argv[3], argv[4]);
         else if (mode == L"property-page")
             PropertyPageTest(loaded);
+        else if ((mode == L"library-add" || mode == L"library-use" || mode == L"library-check") && argc == 4)
+            EffectLibraryTest(loaded, mode, argv[3]);
         else if (mode == L"script-catalog" && argc == 4) {
             auto filter = loaded.Create();
             ComPtr<IZPAudVizEffects> effects;

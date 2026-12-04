@@ -125,9 +125,10 @@ std::unique_ptr<NativeEffect> Create(Context context, const Request& request) {
     if (IsProjectM(request.id)) return CreateProjectM(context, request.id);
     if (request.id == ZP_EFFECT_RIBBON)
         return std::make_unique<RibbonEffect>(context, request);
-    const ScriptProgram* program = nullptr;
-    if (GetScriptProgram(request.id, program) == S_OK)
-        return std::make_unique<PilotEffect>(context, request, *program);
+    std::shared_ptr<const ScriptProgram> program;
+    const Definition* definition = nullptr;
+    if (GetScriptProgram(request.id, program, &definition) == S_OK)
+        return std::make_unique<PilotEffect>(context, request, std::move(program), definition->profiles[request.quality]);
     return {};
 }
 } // namespace zp::effects

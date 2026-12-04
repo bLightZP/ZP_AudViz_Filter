@@ -1,4 +1,5 @@
 #include "filter/Filter.h"
+#include "filter/EffectManager.h"
 #include "filter/PropertyPageIds.h"
 #include <charconv>
 #include <cmath>
@@ -97,6 +98,7 @@ INT_PTR CALLBACK MeasureDialog(HWND, UINT, WPARAM, LPARAM) { return FALSE; }
 class SettingsPage final : public CUnknown, public IPropertyPage {
     ComPtr<IPropertyPageSite> site_;
     ComPtr<IPageSettings> settings_;
+    ComPtr<IPageEffectLibrary> library_;
     ComPtr<IZPAudVizEffects> effects_;
     HWND window_{};
     PageSettings baseline_{}, draft_{};
@@ -205,6 +207,7 @@ class SettingsPage final : public CUnknown, public IPropertyPage {
     }
     HRESULT Fill() {
         filling_ = true;
+        EnableWindow(GetDlgItem(window_, IDC_MANAGE_EFFECTS), library_ != nullptr);
         const HRESULT hr = LoadControls();
         Combo(IDC_QUALITY, CB_SETCURSEL, draft_.effect.quality);
         SetDlgItemTextW(window_, IDC_RATE, rate_.data());
@@ -227,6 +230,22 @@ class SettingsPage final : public CUnknown, public IPropertyPage {
     }
     void Change(unsigned id, unsigned notification) {
         if (filling_ || !settings_) return;
+        if (id == IDC_MANAGE_EFFECTS && notification == BN_CLICKED && library_) {
+            EffectManager manager{effects_.Get(), library_.Get(), baseline_.effect.id, draft_.effect.id};
+            if (manager.Open(window_) == -1) { Message(L"Could not open the effect manager."); return; }
+            if (manager.changed) {
+                PageSettings current{};
+                if (FAILED(settings_->ReadPageSettings(&current))) { Message(L"Could not refresh settings."); return; }
+                if (manager.removedBaseline) baseline_.effect = current.effect;
+                if (manager.removedDraft) {
+                    draft_.effect = current.effect;
+                    parameter_ = 0;
+                    for (unsigned i = 0; i < values_.size(); ++i) values_[i] = FormatValue(draft_.effect.values[i]);
+                }
+                if (FAILED(Fill())) Message(L"Could not refresh the effect list.");
+            }
+            return;
+        }
         if (id == IDC_PARAMETER && notification == CBN_SELCHANGE) {
             parameter_ = Choice(id);
             filling_ = true; ShowValue(); filling_ = false;
@@ -290,7 +309,7 @@ class SettingsPage final : public CUnknown, public IPropertyPage {
     }
     STDMETHODIMP SetObjects(ULONG count, IUnknown** items) override {
         if (!count) {
-            settings_.Reset(); effects_.Reset(); Dirty(false);
+            settings_.Reset(); effects_.Reset(); library_.Reset(); Dirty(false);
             if (window_) EnableWindow(window_, FALSE);
             return S_OK;
         }
@@ -301,6 +320,8 @@ class SettingsPage final : public CUnknown, public IPropertyPage {
         HRESULT hr = (*items)->QueryInterface(IID_PPV_ARGS(&settings));
         if (SUCCEEDED(hr)) hr = (*items)->QueryInterface(IID_PPV_ARGS(&effects));
         if (FAILED(hr)) return hr;
+        library_.Reset();
+        (*items)->QueryInterface(IID_PPV_ARGS(&library_));
         settings_ = std::move(settings); effects_ = std::move(effects);
         if (window_) EnableWindow(window_, TRUE);
         return Read();

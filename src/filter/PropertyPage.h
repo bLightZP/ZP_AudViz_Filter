@@ -21,5 +21,9 @@ MIDL_INTERFACE("B390E2E5-FAD1-411F-B9FA-CFA2B25F993B") IPageSettings : public IU
     virtual HRESULT STDMETHODCALLTYPE ReadPageSettings(PageSettings* settings) = 0;
     virtual HRESULT STDMETHODCALLTYPE ApplyPageSettings(const PageSettings& baseline, const PageSettings& edits) = 0;
 };
+MIDL_INTERFACE("B48260BD-13F1-4897-8908-E1AC58290923") IPageEffectLibrary : public IUnknown {
+    virtual HRESULT STDMETHODCALLTYPE AddLibraryEffect(LPCWSTR path, unsigned* id, LPWSTR error, unsigned capacity) = 0;
+    virtual HRESULT STDMETHODCALLTYPE RemoveLibraryEffect(unsigned id, LPWSTR error, unsigned capacity) = 0;
+};
 HRESULT MakePropertyPage(REFIID iid, void** result) noexcept;
 }

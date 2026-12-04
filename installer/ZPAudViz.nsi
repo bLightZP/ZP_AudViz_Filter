@@ -8,19 +8,24 @@ Unicode true
 !define FILTER "{E8DCDF26-7B71-4275-B4C7-22848D2BEB34}"
 !define PAGE "{78309286-3529-4658-8127-773263B316C1}"
 !define UNINSTALLER "Uninstall-ZPAudViz.exe"
+!define CATEGORY "{083863F1-70DE-11D0-BD40-00A0C911CE86}"
+!define INSTANCE_KEY "${CATEGORY}\Instance\${FILTER}"
+!include "${ROOT}\out\x86-release\generated\filter_data.nsh"
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall"
 
 ; The verification build uses disposable keys in both redirected CLSID views.
 !ifdef TEST_PROFILE
   RequestExecutionLevel user
   !define HIVE HKCU
-  !define CLASSES "Software\Classes\CLSID\${TEST_PROFILE}"
+  !define CLASSES "Software\Classes\CLSID\${TEST_PROFILE}\CLSID"
+  !define USERCLASSES "Software\Classes\CLSID\${TEST_PROFILE}\User\CLSID"
   !define PRODUCT "Software\ZPAudVizInstallerTests\${TEST_PROFILE}"
   OutFile "${ROOT}\out\installer-test\${TEST_PROFILE}\ZPAudViz-Test.exe"
 !else
   RequestExecutionLevel admin
   !define HIVE HKLM
   !define CLASSES "Software\Classes\CLSID"
+  !define USERCLASSES "${CLASSES}"
   !define PRODUCT "${ARP}\ZPAudViz"
   OutFile "${ROOT}\out\ZPAudViz-Setup.exe"
 !endif
@@ -40,7 +45,7 @@ AllowSkipFiles off
 !define MUI_PAGE_HEADER_TEXT "Preset licenses"
 !define MUI_PAGE_HEADER_SUBTEXT "Review the terms for Resonant Tide and Memories of Green."
 !insertmacro MUI_PAGE_LICENSE "${ROOT}\out\installer\Preset-Licenses-UTF16.txt"
-!define MUI_DIRECTORYPAGE_TEXT_TOP "Choose where to install ZP AudViz and its effects. DirectShow applications can use the registered filter from this folder."
+!define MUI_DIRECTORYPAGE_TEXT_TOP "Choose where to install ZP AudViz and its shared sample effects. All Windows accounts share the effect library in ProgramData. Add or remove effects in the filter properties."
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -190,17 +195,62 @@ FunctionEnd
   WriteRegStr ${HIVE} "${CLASSES}\${CLSID}\InprocServer32" "" "$INSTDIR\ZPAudViz${BITS}.dll"
   WriteRegStr ${HIVE} "${CLASSES}\${CLSID}\InprocServer32" "ThreadingModel" "${MODEL}"
 !macroend
-!macro UnregisterClass CLSID MODEL BITS
-  ReadRegStr $0 ${HIVE} "${CLASSES}\${CLSID}\InprocServer32" ""
+!macro UnregisterClass HKEY BASE CLSID BITS
+  ReadRegStr $0 ${HKEY} "${BASE}\${CLSID}\InprocServer32" ""
   ${If} $0 == "$INSTDIR\ZPAudViz${BITS}.dll"
-    DeleteRegKey ${HIVE} "${CLASSES}\${CLSID}\InprocServer32"
-    DeleteRegKey /ifempty ${HIVE} "${CLASSES}\${CLSID}"
+    !if "${CLSID}" == "${FILTER}"
+      DeleteRegKey ${HKEY} "${BASE}\${INSTANCE_KEY}"
+    !endif
+    DeleteRegKey ${HKEY} "${BASE}\${CLSID}\InprocServer32"
+    DeleteRegKey /ifempty ${HKEY} "${BASE}\${CLSID}"
   ${EndIf}
 !macroend
-!macro Classes OP BITS
+!macro RegisterClasses BITS
   SetRegView ${BITS}
-  !insertmacro ${OP}Class "${FILTER}" "Both" ${BITS}
-  !insertmacro ${OP}Class "${PAGE}" "Apartment" ${BITS}
+  !insertmacro RegisterClass "${FILTER}" "Both" ${BITS}
+  !insertmacro RegisterClass "${PAGE}" "Apartment" ${BITS}
+  WriteRegStr ${HIVE} "${CLASSES}\${INSTANCE_KEY}" "FriendlyName" "ZP AudViz"
+  WriteRegBin ${HIVE} "${CLASSES}\${INSTANCE_KEY}" "FilterData" ${AUDVIZ_FILTER_DATA}
+  WriteRegStr ${HIVE} "${CLASSES}\${INSTANCE_KEY}" "CLSID" "${FILTER}"
+!macroend
+
+!macro UnregisterClasses BITS
+  SetRegView ${BITS}
+  !insertmacro UnregisterClass ${HIVE} "${CLASSES}" "${FILTER}" ${BITS}
+  !insertmacro UnregisterClass ${HIVE} "${CLASSES}" "${PAGE}" ${BITS}
+  ; A user may also have run regsvr32 on these exact installed files.
+  !insertmacro UnregisterClass HKCU "${USERCLASSES}" "${FILTER}" ${BITS}
+  !insertmacro UnregisterClass HKCU "${USERCLASSES}" "${PAGE}" ${BITS}
+!macroend
+
+; Remove a missing local server that would shadow the machine registration.
+; Preserve working private installations, unavailable drives and access-denied paths.
+!macro RepairUserClass CLSID
+  ReadRegStr $0 HKCU "${USERCLASSES}\${CLSID}\InprocServer32" ""
+  StrCpy $1 $0 2 1
+  ${If} $1 == ":\"
+    StrCpy $1 $0 3
+    System::Call 'kernel32::GetDriveTypeW(w r1) i .r2'
+    ${If} $2 == 3
+      System::Call 'kernel32::GetFileAttributesW(w r0) i .r2 ?e'
+      Pop $3
+      ${If} $2 == -1
+        ${If} $3 == 2
+        ${OrIf} $3 == 3
+          !if "${CLSID}" == "${FILTER}"
+            DeleteRegKey HKCU "${USERCLASSES}\${INSTANCE_KEY}"
+          !endif
+          DeleteRegKey HKCU "${USERCLASSES}\${CLSID}\InprocServer32"
+          DeleteRegKey /ifempty HKCU "${USERCLASSES}\${CLSID}"
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+!macroend
+!macro RepairUserOverrides BITS
+  SetRegView ${BITS}
+  !insertmacro RepairUserClass "${FILTER}"
+  !insertmacro RepairUserClass "${PAGE}"
 !macroend
 
 ; Detect a loaded DLL before modifying either architecture. The desktop player
@@ -226,6 +276,36 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+Function CreateEffectLibrary
+  !ifdef TEST_PROFILE
+    StrCpy $0 "$EXEDIR\machine\ZP AudViz Effects"
+  !else
+    SetShellVarContext all
+    StrCpy $0 "$APPDATA\ZP AudViz Effects"
+    SetShellVarContext current
+  !endif
+  ; Apply the ACL when creating the directory, never recursively re-ACL an existing tree.
+  ; The standard Users group can create entries and modify descendants, but cannot delete the root.
+  System::Call 'advapi32::ConvertStringSecurityDescriptorToSecurityDescriptorW(w "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200af;;;BU)(A;OICIIO;0x1301bf;;;BU)", i 1, *p .r1, p 0) i .r3'
+  StrCmp $3 0 libraryError
+  System::Call '*(i 12, p r1, i 0) p .r2'
+  System::Call 'kernel32::CreateDirectoryW(w r0, p r2) i .r3 ?e'
+  Pop $4
+  System::Free $2
+  System::Call 'kernel32::LocalFree(p r1)'
+  StrCmp $3 0 0 libraryDone
+  IntCmp $4 183 0 libraryError libraryError
+  ; Existing installs retain their files. Reject a junction or a regular file in place of the folder.
+  System::Call 'kernel32::GetFileAttributesW(w r0) i .r3'
+  IntOp $3 $3 & 0x410
+  IntCmp $3 0x10 libraryDone
+  libraryError:
+    MessageBox MB_OK|MB_ICONSTOP "Setup could not prepare the shared effect library at $0." /SD IDOK
+    SetErrorLevel 1
+    Abort
+  libraryDone:
+FunctionEnd
+
 Section "ZP AudViz"
   !ifdef TEST_PROFILE
     ${If} $INSTDIR != "$EXEDIR\install root"
@@ -247,6 +327,7 @@ Section "ZP AudViz"
     Abort
   ${EndIf}
   !insertmacro CheckLibraries
+  Call CreateEffectLibrary
   SetOutPath "$INSTDIR"
   ClearErrors
   WriteUninstaller "$INSTDIR\${UNINSTALLER}"
@@ -260,12 +341,16 @@ Section "ZP AudViz"
     Abort "Could not create the uninstall entry."
   !insertmacro Payload Install
   ClearErrors
-  !insertmacro Classes Register 32
+  !insertmacro RegisterClasses 32
   ${If} ${RunningX64}
-    !insertmacro Classes Register 64
+    !insertmacro RegisterClasses 64
   ${EndIf}
   IfErrors 0 +2
     Abort "Could not register the DirectShow classes."
+  !insertmacro RepairUserOverrides 32
+  ${If} ${RunningX64}
+    !insertmacro RepairUserOverrides 64
+  ${EndIf}
 SectionEnd
 
 Section "Uninstall"
@@ -275,9 +360,9 @@ Section "Uninstall"
     Abort "This folder does not match the installed ZP AudViz location."
   ${EndIf}
   !insertmacro CheckLibraries
-  !insertmacro Classes Unregister 32
+  !insertmacro UnregisterClasses 32
   ${If} ${RunningX64}
-    !insertmacro Classes Unregister 64
+    !insertmacro UnregisterClasses 64
   ${EndIf}
   SetRegView 32
   !insertmacro Payload Remove

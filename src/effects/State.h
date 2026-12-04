@@ -44,10 +44,12 @@ class State {
 
   private:
     mutable std::mutex mutex_;
-    Request request_;
+    mutable Request request_;
+    mutable const Definition* selected_ = nullptr;
+    void RefreshSelection() const noexcept;
     RenderStatus render_;
     std::uint64_t completed_ = 0;
-    std::uint64_t resetSerial_ = 0;
-    HRESULT Commit(Request request, std::uint64_t* serial) noexcept;
+    mutable std::uint64_t resetSerial_ = 0;
+    HRESULT Commit(Request request, std::uint64_t* serial, const Definition* selected = nullptr) noexcept;
 };
 } // namespace zp::effects

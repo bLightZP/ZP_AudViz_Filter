@@ -18,6 +18,7 @@ State::State(const Tuning& tuning) noexcept {
     const auto* definition = Find(tuning.id);
     if (!definition)
         definition = Find(ZP_EFFECT_RIBBON);
+    selected_ = definition;
     request_.id = definition->id;
     request_.custom = definition->id != ZP_EFFECT_RIBBON;
     SetDefaults(request_, *definition);
@@ -36,21 +37,32 @@ State::State(const Tuning& tuning) noexcept {
         }
     }
 }
+// Called under mutex_. Playback only reads an atomic flag, never the filesystem.
+void State::RefreshSelection() const noexcept {
+    const auto* available = selected_->available;
+    if (!available || available->load()) return;
+    selected_ = Find(ZP_EFFECT_RIBBON);
+    request_.id = ZP_EFFECT_RIBBON;
+    SetDefaults(request_, *selected_);
+    resetSerial_ = ++request_.serial;
+}
 Request State::Snapshot(std::uint64_t seed) const noexcept {
     std::lock_guard<std::mutex> lock(mutex_);
+    RefreshSelection();
     auto result = request_;
     result.reset = resetSerial_ > completed_;
     if (result.seedPolicy == ZP_EFFECT_SEED_CONFIGURATION)
         result.seed = seed;
     return result;
 }
-HRESULT State::Commit(Request request, std::uint64_t* serial) noexcept {
+HRESULT State::Commit(Request request, std::uint64_t* serial, const Definition* selected) noexcept {
     if (request_.serial == UINT64_MAX)
         return E_UNEXPECTED;
     request.serial = request_.serial + 1;
     request.custom = true;
     if (request.reset)
         resetSerial_ = request.serial;
+    if (selected) selected_ = selected;
     request_ = request;
     *serial = request.serial;
     return MAKE_HRESULT(SEVERITY_SUCCESS, FACILITY_ITF, 0x202);
@@ -66,6 +78,7 @@ HRESULT State::Select(const ZPEffectSelection* input, std::uint64_t* serial) noe
     if (!definition)
         return ZP_E_EFFECT_NOT_AVAILABLE;
     std::lock_guard<std::mutex> lock(mutex_);
+    RefreshSelection();
     if (input->expectedRevision != ZP_EFFECT_ANY_REVISION && input->expectedRevision != request_.serial)
         return ZP_E_EFFECT_STALE;
     auto candidate = request_;
@@ -77,10 +90,11 @@ HRESULT State::Select(const ZPEffectSelection* input, std::uint64_t* serial) noe
     }
     candidate.reset = true;
     SetDefaults(candidate, *definition);
-    return Commit(candidate, serial);
+    return Commit(candidate, serial, definition);
 }
 HRESULT State::Edit(const Request& edits, std::uint64_t expected, std::uint64_t* serial) noexcept {
     std::lock_guard<std::mutex> lock(mutex_);
+    RefreshSelection();
     if (request_.serial != expected) return ZP_E_EFFECT_STALE;
     const auto* definition = Find(edits.id);
     if (!definition) return ZP_E_EFFECT_NOT_AVAILABLE;
@@ -96,7 +110,7 @@ HRESULT State::Edit(const Request& edits, std::uint64_t expected, std::uint64_t*
             candidate.reset = true;
     }
     candidate.values = edits.values;
-    return Commit(candidate, serial);
+    return Commit(candidate, serial, definition);
 }
 HRESULT State::Set(const ZPEffectParameterBatch* batch, const ZPEffectParameterValue* values,
                    std::uint64_t* serial) noexcept {
@@ -106,9 +120,10 @@ HRESULT State::Set(const ZPEffectParameterBatch* batch, const ZPEffectParameterV
         batch->count > MaxParameters || batch->reserved[0] || batch->reserved[1])
         return E_INVALIDARG;
     std::lock_guard<std::mutex> lock(mutex_);
+    RefreshSelection();
     if (batch->effectId != request_.id || batch->expectedRevision != request_.serial)
         return ZP_E_EFFECT_STALE;
-    const auto* definition = Find(request_.id);
+    const auto* definition = selected_;
     auto candidate = request_;
     candidate.reset = false;
     unsigned used = 0;
@@ -136,9 +151,10 @@ HRESULT State::Values(unsigned effect, std::uint64_t* revision, ZPEffectParamete
     if (!revision || !required || (capacity && !values))
         return E_POINTER;
     std::lock_guard<std::mutex> lock(mutex_);
+    RefreshSelection();
     if (effect != request_.id)
         return ZP_E_EFFECT_STALE;
-    const auto* definition = Find(effect);
+    const auto* definition = selected_;
     *required = definition->parameterCount;
     if (capacity < definition->parameterCount)
         return HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
@@ -151,11 +167,12 @@ HRESULT State::Defaults(unsigned effect, std::uint64_t revision, std::uint64_t* 
     if (!serial)
         return E_POINTER;
     std::lock_guard<std::mutex> lock(mutex_);
+    RefreshSelection();
     if (effect != request_.id || revision != request_.serial)
         return ZP_E_EFFECT_STALE;
     auto candidate = request_;
     candidate.reset = true;
-    SetDefaults(candidate, *Find(effect));
+    SetDefaults(candidate, *selected_);
     return Commit(candidate, serial);
 }
 HRESULT State::Status(ZPEffectStatus* out, std::uint64_t seed) const noexcept {
@@ -164,6 +181,7 @@ HRESULT State::Status(ZPEffectStatus* out, std::uint64_t seed) const noexcept {
     if (out->size != sizeof(*out) || out->version != ZP_EFFECTS_VERSION)
         return E_INVALIDARG;
     std::lock_guard<std::mutex> lock(mutex_);
+    RefreshSelection();
     const bool pending = request_.serial > completed_ || render_.preparing;
     *out = {sizeof(*out),
             ZP_EFFECTS_VERSION,
@@ -188,11 +206,13 @@ HRESULT State::Status(ZPEffectStatus* out, std::uint64_t seed) const noexcept {
 }
 void State::Publish(const RenderStatus& state) noexcept {
     std::lock_guard<std::mutex> lock(mutex_);
+    RefreshSelection();
     render_ = state;
     completed_ = std::max(completed_, std::min(request_.serial, state.serial));
 }
 void State::Inactive() noexcept {
     std::lock_guard<std::mutex> lock(mutex_);
+    RefreshSelection();
     render_.activeId = 0;
     render_.cpu = false;
     render_.transitionMode = 0;
@@ -201,6 +221,7 @@ void State::Inactive() noexcept {
 }
 bool State::Current(std::uint64_t serial) const noexcept {
     std::lock_guard<std::mutex> lock(mutex_);
+    RefreshSelection();
     return request_.serial == serial;
 }
 } // namespace zp::effects

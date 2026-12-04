@@ -9,7 +9,7 @@ The plugin ships two editable presets.
 
 ## Install and select
 
-Keep the Plugins/projectM directory beside the ZP AudViz filter DLL. The bundle has one shared presets directory and a DLL under x86 or x64 for each installed engine architecture. Select either preset through the existing effects menu. The filter remembers the selection across tracks. To add another preset, place its .milk file in the same presets directory and refresh the catalog or open new media. Filenames determine stable effect IDs. Switch away and back to reload an edited preset.
+Keep the Plugins/projectM directory beside the ZP AudViz filter DLL. The bundle has one shared presets directory and a DLL under x86 or x64 for each installed engine architecture. Select either preset through the existing effects menu. The filter remembers the selection across tracks. To add another preset, open **Properties → Manage effects → Add file** and select its .milk file. Both host architectures see the imported copy. The manager imports the preset file only. Choose presets that work without external texture packs. Filenames determine stable effect IDs. To update an imported preset, remove it and add the edited original again.
 
 Hosts enumerate and select projectM presets through **IZPAudVizEffects**, family 9. Audio gain is parameter 1, from 0.25 to 2.0 with default 1.0. Each preset supplies its own colors and reports zero palettes. All three host quality selections currently use the negotiated video dimensions. The plugin requires a Windows OpenGL 3.3 driver. The filter discovers a preset when both the matching DLL and the preset are present. If initialization fails, the effects status reports the HRESULT and the current healthy effect continues.
 

@@ -1,6 +1,6 @@
 # Creating effects
 
-Save a UTF-8 `.hlsl` file directly in `VizEffects` beside the filter DLL. Give it a unique numeric ID and a display name. Both filter architectures read the same files. A new graph or a call to `GetCatalog` discovers new filenames. Restart the player after editing, renaming or removing a previously discovered script or helper.
+Save a UTF-8 .hlsl file with a unique numeric ID and a display name. Choose **Properties â†’ Manage effects â†’ Add file** to import it. The manager copies the script and the .hlsli files its preprocessor uses into a private folder under `%ProgramData%\ZP AudViz Effects`. Place custom helpers beside the source script. The manager also resolves supplied helpers from the installed VizEffects folder. Both filter architectures use the same library. To update an import, remove it and add the edited original again.
 
 ## A working first effect
 
