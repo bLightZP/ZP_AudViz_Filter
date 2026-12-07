@@ -49,6 +49,19 @@ const
   IID_IZPAudVizViewport: TGUID = '{52898EC9-78D7-4B5B-A444-D2FB17156F9F}';
   IID_IZPAudVizControl: TGUID = '{F83B27F3-3F35-4D60-860D-E5E5B2512E73}';
 
+  IID_IZPAudVizSettings: TGUID = '{51B83D31-AB06-47FD-ABD7-99739F927539}';
+  ZP_SETTINGS_VERSION = 1;
+  ZP_SETTINGS_MAX_VALUES = 8;
+  ZP_SETTINGS_STARTUP = 1;
+  ZP_SETTINGS_LIMIT = 2;
+  ZP_SETTINGS_RATE = 4;
+  ZP_SETTINGS_QUALITY = 8;
+  ZP_SETTINGS_PARAMETER = 16;
+  ZP_SETTINGS_LIBRARY = 32;
+  ZP_SETTINGS_RECONNECT = 64;
+  ZP_SETTINGS_QUALITY_EDITABLE = 1;
+  ZP_E_SETTINGS_STORAGE = HResult($80040228);
+
   ZP_EFFECTS_VERSION = 1;
   ZP_EFFECT_RIBBON = 1;
   ZP_EFFECT_LOW = 0;
@@ -160,6 +173,32 @@ type
     AppliedTime: Int64;
     Reserved: array[0..1] of Cardinal;
   end;
+  TZPSettingsSnapshot = record
+    Size, Version: Cardinal;
+    Revision: TZPAudVizUInt64;
+    StartupID, ResolutionLimit, FpsNumerator, FpsDenominator: Cardinal;
+    EffectID, Quality, Flags, Count: Cardinal;
+    Values: array[0..ZP_SETTINGS_MAX_VALUES-1] of TZPEffectParameterValue;
+  end;
+  TZPSettingsEdit = record
+    Field, EffectID, ParameterID, First, Second: Cardinal;
+    Value: Single;
+  end;
+  PZPSettingsEdit = ^TZPSettingsEdit;
+  TZPSettingsResult = record
+    Size, Version: Cardinal;
+    Revision: TZPAudVizUInt64;
+    Flags, EffectID: Cardinal;
+  end;
+  IZPAudVizSettings = interface(IUnknown)
+    ['{51B83D31-AB06-47FD-ABD7-99739F927539}']
+    function ReadSettings(EffectID: Cardinal; var Snapshot: TZPSettingsSnapshot): HResult; stdcall;
+    function CommitSettings(ExpectedRevision: TZPAudVizUInt64; Count: Cardinal;
+      Edits: PZPSettingsEdit; var Change: TZPSettingsResult): HResult; stdcall;
+    function RefreshSettings(var Change: TZPSettingsResult): HResult; stdcall;
+    function ManageEffects(Owner: HWND; StagedID: Cardinal; var Change: TZPSettingsResult): HResult; stdcall;
+  end;
+
   IZPAudVizEffects = interface(IUnknown)
     ['{7A27654D-1614-454B-8083-1FD263264834}']
     function GetCatalog(var Info: TZPEffectCatalogInfo): HResult; stdcall;
@@ -201,6 +240,10 @@ procedure ZPAudVizInitEffectPaletteInfo(var Value: TZPEffectPaletteInfo);
 procedure ZPAudVizInitEffectSelection(var Value: TZPEffectSelection);
 procedure ZPAudVizInitEffectParameterBatch(var Value: TZPEffectParameterBatch);
 procedure ZPAudVizInitEffectStatus(var Value: TZPEffectStatus);
+
+procedure ZPAudVizInitSettingsSnapshot(var Value: TZPSettingsSnapshot);
+procedure ZPAudVizInitSettingsEdit(var Value: TZPSettingsEdit);
+procedure ZPAudVizInitSettingsResult(var Value: TZPSettingsResult);
 
 implementation
 
@@ -285,6 +328,25 @@ begin
   FillChar(Value, SizeOf(Value), 0);
   Value.Size := SizeOf(Value);
   Value.Version := ZP_EFFECTS_VERSION;
+end;
+
+procedure ZPAudVizInitSettingsSnapshot(var Value: TZPSettingsSnapshot);
+begin
+  FillChar(Value, SizeOf(Value), 0);
+  Value.Size := SizeOf(Value);
+  Value.Version := ZP_SETTINGS_VERSION;
+end;
+
+procedure ZPAudVizInitSettingsEdit(var Value: TZPSettingsEdit);
+begin
+  FillChar(Value, SizeOf(Value), 0);
+end;
+
+procedure ZPAudVizInitSettingsResult(var Value: TZPSettingsResult);
+begin
+  FillChar(Value, SizeOf(Value), 0);
+  Value.Size := SizeOf(Value);
+  Value.Version := ZP_SETTINGS_VERSION;
 end;
 
 end.

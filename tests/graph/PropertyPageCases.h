@@ -294,6 +294,23 @@ void PropertyPageTest(Loaded& loaded) {
     checkAppliedRate(L"59.94", 60000, 1001);
     typeRate(L"2997/100");
     checkAppliedRate(L"2997/100", 2997, 100);
+    auto separate = loaded.Create();
+    ComPtr<IZPAudVizSettings> editor;
+    Hr(separate.As(&editor), "external settings editor");
+    ZPSettingsSnapshot saved{sizeof(saved),1};
+    Hr(editor->ReadSettings(0,&saved), "read standalone page edits");
+    Check(saved.fpsNumerator == 2997 && saved.fpsDenominator == 100 && saved.values[2].value == 1,
+          "page shares exact rate and saved palette with editor");
+    chooseRate(L"25");
+    ZPSettingsEdit change{ZP_SETTINGS_RATE,0,0,24,1};
+    ZPSettingsResult result{sizeof(result),1};
+    Hr(editor->CommitSettings(saved.revision,1,&change,&result), "external commit while page dirty");
+    Check(page->Apply() == ZP_E_EFFECT_STALE, "property page detects independent edit");
+    checkRateText(L"24");
+    chooseRate(L"30");
+    Hr(page->Apply(),"rebase and reapply");
+    Check(editor->CommitSettings(result.revision,1,&change,&result) == ZP_E_EFFECT_STALE,
+          "external draft detects standalone page edit");
     Hr(page->Deactivate(), "deactivate");
     Hr(page->SetObjects(0, nullptr), "disconnect");
     Hr(page->SetPageSite(nullptr), "detach site");

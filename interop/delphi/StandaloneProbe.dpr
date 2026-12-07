@@ -31,6 +31,10 @@ var
   DisplayName: WideString;
   Factory: IClassFactory;
   Instance, ControlIdentity, EffectsIdentity: IUnknown;
+  Settings: IZPAudVizSettings;
+  Snapshot: TZPSettingsSnapshot;
+  Edit: TZPSettingsEdit;
+  Change: TZPSettingsResult;
   Control: IZPAudVizControl;
   Viewport: IZPAudVizViewport;
   Effects: IZPAudVizEffects;
@@ -162,6 +166,19 @@ begin
     Check(Serial = 3, 'Reset serial');
     ZPAudVizInitEffectSelection(Selection);
     Check(Effects.SelectEffect(Selection, Serial) = ZP_S_OPERATION_PENDING, 'ANY_REVISION after mutations');
+    OleCheck(Instance.QueryInterface(IID_IZPAudVizSettings, Settings));
+    Check((SizeOf(Snapshot) = 176) and (SizeOf(Edit) = 24) and (SizeOf(Change) = 24), 'Settings ABI sizes');
+    ZPAudVizInitSettingsSnapshot(Snapshot);
+    OleCheck(Settings.ReadSettings(0, Snapshot));
+    Check((Snapshot.EffectID = Snapshot.StartupID) and (Snapshot.Count > 0), 'Read saved tuning');
+    ZPAudVizInitSettingsEdit(Edit);
+    Edit.Field := ZP_SETTINGS_RATE; Edit.First := 30000; Edit.Second := 1001;
+    ZPAudVizInitSettingsResult(Change);
+    OleCheck(Settings.CommitSettings(Snapshot.Revision, 1, @Edit, Change));
+    Check(Change.Flags = ZP_SETTINGS_RATE, 'Committed exact rate');
+    OleCheck(Settings.RefreshSettings(Change));
+    Check(Settings.RefreshSettings(Change) = S_FALSE, 'Idempotent refresh');
+    Settings := nil;
     Viewport := nil; Effects := nil; Control := nil; Instance := nil;
     ControlIdentity := nil; EffectsIdentity := nil; Factory := nil;
     for UnloadPoll := 1 to 5000 do
@@ -172,7 +189,7 @@ begin
     Check(CanUnload() = S_OK, 'Clean unload');
     Writeln('PASS: standalone target binding, all layouts/methods, ', Catalog.Count, ' effects, UTF-16, unsigned seed bits, revisions and unload');
   finally
-    Viewport := nil; Effects := nil; Control := nil; Instance := nil;
+    Settings := nil; Viewport := nil; Effects := nil; Control := nil; Instance := nil;
     ControlIdentity := nil; EffectsIdentity := nil; Factory := nil;
     if Assigned(CanUnload) then
       if CanUnload() = S_OK then FreeLibrary(Module);

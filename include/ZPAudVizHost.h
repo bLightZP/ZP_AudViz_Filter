@@ -1,6 +1,6 @@
 #pragma once
 #include "ZPAudViz.h"
-#include "ZPAudVizEffects.h"
+#include "ZPAudVizSettings.h"
 #include <dshow.h>
 
 // Stable IPin::QueryId / IBaseFilter::FindPin strings.

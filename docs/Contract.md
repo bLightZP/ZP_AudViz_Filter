@@ -14,7 +14,7 @@ After installation, a DirectShow host can call `CoCreateInstance(CLSID_ZPAudViz,
 
 Hosts bundling their own copy can also load it by absolute path with restricted DLL search flags and use `DllGetClassObject` to obtain the class factory. Retain the module until the graph has stopped, disconnected/removed the filter, and released every pin, interface, factory, sample, and worker. Require `DllCanUnloadNow == S_OK` before `FreeLibrary`. A factory or server lock prevents unload too. No automatic registration, global merit change, or player-specific export is used.
 
-Control/lifecycle calls must be serialized in the owning graph process. Streaming and status sampling may proceed concurrently. The host owns renderer creation, clipping window, monitor selection, viewport/scaling, graph clock, persistent settings, and IPC. COM pointers remain in the graph process.
+Control/lifecycle calls must be serialized in the owning graph process. Streaming and status sampling may proceed concurrently. The host owns renderer creation, clipping window, monitor selection, viewport/scaling, graph clock and IPC. The filter owns its per-user visualization preferences. COM pointers remain in the graph process.
 
 ## ABI layout and methods
 
@@ -111,3 +111,7 @@ Setup registers both COM classes in the machine registry for each supported arch
 **Settings.** The page lists effects installed for the connected filter. Choose an effect, then a parameter to edit its value or named palette. Native effects expose quality profiles. ProjectM renders at the negotiated size. Reset effect controls stages that effect's defaults. Apply remembers the selection and each edited effect's quality, parameter values and palette for the current Windows user. Selecting an effect again on the page recalls its tuning. Cancel discards unapplied edits. Both engine architectures use the same preferences. Saved controls are matched by stable parameter ID and checked against the current script's range and type.
 
 Video settings include the resolution limit and frame rate. The 23.976, 29.97 and 59.94 presets select the exact fractional rates. Applying changes remembers the limit and rate across tracks. Older saved width and height fields are ignored.
+
+## Native host settings
+
+Query IZPAudVizSettings, IID {51B83D31-AB06-47FD-ABD7-99739F927539}, on an unconnected instance to read or edit saved preferences. A running instance can refresh them without rebuilding its graph. The new interface is independent of the existing COM vtables. [Method signatures, ABI layouts, flags, conflicts, graph refresh and effect management](Settings.md)

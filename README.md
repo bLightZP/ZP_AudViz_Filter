@@ -2,7 +2,7 @@
 
 ZP AudViz is a Windows DirectShow filter that turns audio into a synchronized video visualization. It passes the original audio samples to the audio renderer. Supported PCM and floating-point formats drive the visuals directly. With unsupported audio formats, playback continues with a synthetic visualization.
 
-[Host integration for C++, C, Delphi and .NET](interop/README.md)
+[Host integration for C++, C, Delphi and .NET](interop/README.md) | [Native settings editor API](docs/Settings.md)
 
 ## Using the filter
 
@@ -17,7 +17,7 @@ DirectShow players include MPC-HC, MPC-BE and Zoom Player. To integrate the visu
 
 ## Building on Windows
 
-Install Visual Studio with the C++ desktop workload, CMake, Ninja and a Windows SDK that includes `fxc.exe`. The project builds with MSVC and C++17. The source archives for the optional projectM plugin are included in the checkout.
+Install Visual Studio with the C++ desktop workload, CMake, Ninja and a Windows SDK that includes `fxc.exe`. The filter builds with MSVC and C++17. The overlay test also requires C++20 and Windows SDK headers for Windows Graphics Capture. The source archives for the optional projectM plugin are included in the checkout.
 
 ```powershell
 .\Build.ps1 -Architecture all -Configuration Release -SkipTests

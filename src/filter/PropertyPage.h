@@ -13,8 +13,9 @@ struct PageSettings {
     ZPAudVizConfiguration output{};
     effects::Request effect{};
     bool reconnect{};
+    uint64_t revision{};
+    unsigned lastRemoval{};
 };
-effects::Tuning ReadEffectTuning(unsigned id) noexcept;
 
 // Private connection between two objects in this DLL. Keep both host v1 vtables frozen.
 MIDL_INTERFACE("B390E2E5-FAD1-411F-B9FA-CFA2B25F993B") IPageSettings : public IUnknown {

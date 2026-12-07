@@ -2,6 +2,7 @@
 #include "effects/Catalog.h"
 #include <mutex>
 namespace zp::effects {
+bool ValidValue(const Parameter& parameter, float value) noexcept;
 struct Request {
     unsigned id = ZP_EFFECT_RIBBON, quality = ZP_EFFECT_BALANCED;
     unsigned seedPolicy = ZP_EFFECT_SEED_CONFIGURATION;

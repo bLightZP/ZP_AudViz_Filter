@@ -1,6 +1,8 @@
 #include <streams.h>
 #include <wrl/client.h>
 #include <evr.h>
+#include <vfw.h>
+#include <dwmapi.h>
 #include <dvdmedia.h>
 #include <d3d11.h>
 #include <mfapi.h>
@@ -26,6 +28,7 @@
 #include <vector>
 #include "ZPAudViz.h"
 #include "ZPAudVizEffects.h"
+#include "ZPAudVizSettings.h"
 #include "filter/TestControl.h"
 #include "filter/PropertyPage.h"
 #include "filter/PropertyPageIds.h"
@@ -36,6 +39,7 @@
 #include "SeekingFixture.h"
 using Microsoft::WRL::ComPtr;
 HINSTANCE g_hInst = nullptr;
+std::vector<unsigned> CaptureFixtureWindow(HWND window, unsigned width, unsigned height);
 namespace {
 void Check(bool condition, const char* label) {
     if (!condition)
@@ -245,6 +249,7 @@ class SinkPin final : public CBaseInputPin {
     std::atomic<unsigned> nonOpArtFrames{0};
     std::function<void(REFERENCE_TIME, const BYTE*, size_t)> onVideo;
     std::function<void()> onReceive;
+    std::function<void(IMediaSample*)> onAudio;
     std::function<void()> onSegment;
     std::atomic<int> flushDelayMs{0};
     std::vector<Observation> observations;
@@ -301,8 +306,10 @@ class SinkPin final : public CBaseInputPin {
             return S_FALSE;
         if (fail)
             return E_FAIL;
-        if (!video_ && collect)
+        if (!video_ && collect) {
+            if (onAudio) onAudio(sample);
             observations.push_back(Observe(sample));
+        }
         else if (video_) {
             AM_MEDIA_TYPE* attached = nullptr;
             Hr(sample->GetMediaType(&attached), "sample layout");
@@ -1190,6 +1197,8 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
 #include "ProjectMCases.h"
 #include "PropertyPageCases.h"
 #include "EffectLibraryCases.h"
+#include "SettingsCases.h"
+#include "OverlayCases.h"
 #include "MpcPerformanceCases.h"
 void RendererTest(Loaded& loaded, const std::wstring& renderer, int width, int height, int seconds,
                   bool nativeWindow = false) {
@@ -1505,12 +1514,19 @@ int wmain(int argc, wchar_t** argv) {
         Loaded loaded(argv[1]);
         std::wstring mode = argv[2];
         std::unique_ptr<MpcTestProfile> isolatedPreferences;
-        if (mode != L"registration-catalog" && mode != L"mpc-throughput" && mode != L"mpc-orientation" && mode != L"projectm-mpc" && mode != L"renderer" && mode != L"file")
+        if (mode != L"settings-peer" && mode != L"registration-catalog" && mode != L"mpc-throughput" && mode != L"mpc-orientation" && mode != L"projectm-mpc" && mode != L"renderer" && mode != L"file")
             isolatedPreferences = std::make_unique<MpcTestProfile>(11);
         if (mode == L"factory")
             FactoryTest(loaded);
         else if (mode == L"registration-catalog" && argc == 5)
             RegistrationCatalogTest(loaded, argv[3], argv[4]);
+        else if (mode == L"settings-peer" && argc == 4)
+            SettingsPeer(loaded,_wtoi(argv[3]));
+        else if (mode == L"settings-cross" && argc == 4)
+            CrossSettings(loaded,argv[3]);
+        else if (mode == L"overlay") OverlayTest(loaded);
+        else if (mode == L"settings-legacy") LegacySettingsTest(loaded);
+        else if (mode == L"settings") SettingsTest(loaded);
         else if (mode == L"property-page")
             PropertyPageTest(loaded);
         else if ((mode == L"library-add" || mode == L"library-use" || mode == L"library-check") && argc == 4)

@@ -483,38 +483,10 @@ HRESULT VideoOutput::RememberMediaType(const CMediaType& type, const ZPAudVizCon
         IncrementTypeVersion();
     return hr;
 }
-namespace {
-constexpr wchar_t outputKey[] = L"Software\\Inmatrix\\ZPAudViz";
-constexpr wchar_t outputValue[] = L"OutputDefaultsV2";
-struct OutputDefaults {
-    DWORD fpsNumerator, fpsDenominator, resolutionLimit;
-};
-constexpr auto outputFields = std::array{&ZPAudVizConfiguration::fpsNumerator,
-    &ZPAudVizConfiguration::fpsDenominator, &ZPAudVizConfiguration::resolutionLimit};
-bool ReadOutputDefaults(ZPAudVizConfiguration& value) noexcept {
-    OutputDefaults saved{};
-    DWORD size = sizeof(saved);
-    if (RegGetValueW(HKEY_CURRENT_USER, outputKey, outputValue, RRF_RT_REG_BINARY, nullptr, &saved, &size) !=
-            ERROR_SUCCESS || size != sizeof(saved)) {
-        struct { DWORD width, height; OutputDefaults output; } legacy{};
-        size = sizeof(legacy);
-        if (RegGetValueW(HKEY_CURRENT_USER, outputKey, L"OutputDefaultsV1", RRF_RT_REG_BINARY, nullptr, &legacy,
-                         &size) != ERROR_SUCCESS || size != sizeof(legacy)) return false;
-        saved = legacy.output;
-    }
-    value.fpsNumerator = saved.fpsNumerator;
-    value.fpsDenominator = saved.fpsDenominator;
-    value.resolutionLimit = saved.resolutionLimit;
-    return true;
-}
-LSTATUS WriteOutputDefaults(const ZPAudVizConfiguration& v) noexcept {
-    const OutputDefaults saved{v.fpsNumerator, v.fpsDenominator, v.resolutionLimit};
-    return RegSetKeyValueW(HKEY_CURRENT_USER, outputKey, outputValue, REG_BINARY, &saved, sizeof(saved));
-}
-}
-Filter::Filter(HRESULT* hr)
+Filter::Filter(HRESULT* hr) : Filter(hr, prefs::LoadStartup()) {}
+Filter::Filter(HRESULT* hr, const prefs::Startup& saved)
     : CBaseFilter(NAME("ZP AudViz transport prototype"), nullptr, &lock_, CLSID_ZPAudViz),
-      input(this, &lock_, hr), audio(this, &lock_, hr), video(this, &videoLock_, hr), effects_(ReadRememberedEffect()) {
+      input(this, &lock_, hr), audio(this, &lock_, hr), video(this, &videoLock_, hr), appliedSettingsRevision_(saved.header.revision), effects_(saved.tuning) {
 #ifdef ZP_TESTING
     // Diagnostics belong only to the private test DLL's static CRT. Production
     // never replaces the host's terminate/error handlers.
@@ -536,7 +508,10 @@ Filter::Filter(HRESULT* hr)
     });
 #endif
     auto defaults = ZPAudVizDefaultConfiguration();
-    if (ReadOutputDefaults(defaults) && SUCCEEDED(SetConfiguration(&defaults)))
+    defaults.fpsNumerator = saved.header.num;
+    defaults.fpsDenominator = saved.header.den;
+    defaults.resolutionLimit = saved.header.limit;
+    if ((saved.header.rateRevision || saved.header.limitRevision) && SUCCEEDED(SetConfiguration(&defaults)))
         startupOutput_ = StartupOutput::Saved;
     effects::ScriptFilterOpened();
     *hr = S_OK;
@@ -560,6 +535,8 @@ CBasePin* Filter::GetPin(int index) {
 STDMETHODIMP Filter::NonDelegatingQueryInterface(REFIID iid, void** result) {
     if (!result)
         return E_POINTER;
+    if (iid == IID_IZPAudVizSettings)
+        return GetInterface(static_cast<IZPAudVizSettings*>(this), result);
     if (iid == IID_IZPAudVizViewport)
         return GetInterface(static_cast<IZPAudVizViewport*>(this), result);
     if (iid == IID_IZPAudVizControl)
@@ -595,13 +572,9 @@ STDMETHODIMP Filter::GetCapabilities(ZPAudVizCapabilities* value) {
 }
 static HRESULT ValidateConfiguration(const ZPAudVizConfiguration* value) noexcept {
     if (value->size != sizeof(*value) || value->version != ZP_ABI_VERSION || value->renderPolicy ||
-        (value->resolutionLimit && value->resolutionLimit != ZP_RESOLUTION_1440P &&
-         value->resolutionLimit != ZP_RESOLUTION_4K) ||
+        (value->resolutionLimit && !prefs::ValidLimit(value->resolutionLimit)) ||
         !value->width || !value->height || value->width > 16384 || value->height > 16384 ||
-        !value->viewportWidth || !value->viewportHeight || !value->fpsNumerator ||
-        value->fpsNumerator > 240000 || !value->fpsDenominator || value->fpsDenominator > 1000000 ||
-        static_cast<double>(value->fpsNumerator) / value->fpsDenominator < 1 ||
-        static_cast<double>(value->fpsNumerator) / value->fpsDenominator > 240)
+        !value->viewportWidth || !value->viewportHeight || !prefs::ValidRate(value->fpsNumerator, value->fpsDenominator))
         return E_INVALIDARG;
     for (auto reserved : value->reserved)
         if (reserved)
@@ -620,7 +593,9 @@ STDMETHODIMP Filter::SetConfiguration(const ZPAudVizConfiguration* value) {
     auto candidate = *value;
     if (startupOutput_.exchange(StartupOutput::Complete) == StartupOutput::Saved) {
         // The player supplies display defaults when it attaches each new graph.
-        for (auto field : outputFields) candidate.*field = requestedConfiguration_.*field;
+        candidate.fpsNumerator = requestedConfiguration_.fpsNumerator;
+        candidate.fpsDenominator = requestedConfiguration_.fpsDenominator;
+        candidate.resolutionLimit = requestedConfiguration_.resolutionLimit;
     }
     return ConfigureOutput(candidate);
 }
@@ -659,6 +634,7 @@ HRESULT Filter::ConfigureOutput(ZPAudVizConfiguration candidate) {
     if (!candidate.resolutionLimit)
         candidate.resolutionLimit = ZP_RESOLUTION_1440P;
     requestedConfiguration_ = candidate; // Preserve physical dimensions even when capped.
+    const bool limitChanged = viewportLimit_ != candidate.resolutionLimit;
     viewportLimit_ = candidate.resolutionLimit;
     if (viewportMode_) {
         candidate.width = candidate.viewportWidth = viewportWidth_;
@@ -679,6 +655,11 @@ HRESULT Filter::ConfigureOutput(ZPAudVizConfiguration candidate) {
             return S_OK;
         }
         // Retain the current valid connection until the host reconnects video.
+        if (limitChanged && viewportMode_) {
+            if (viewportDue_ != UINT64_MAX) viewportDue_ = GetTickCount64() + 250;
+            ++viewportRevision_;
+            queueChanged_.notify_all();
+        }
         pendingConfiguration_ = candidate;
         pendingCapped_ = capped;
         pendingConfigurationValid_ = true;
@@ -694,47 +675,6 @@ HRESULT Filter::ConfigureOutput(ZPAudVizConfiguration candidate) {
 ZPAudVizConfiguration Filter::ConfigurationSnapshot() noexcept {
     CAutoLock guard(&lock_);
     return configuration;
-}
-STDMETHODIMP Filter::ReadPageSettings(PageSettings* settings) {
-    if (!settings) return E_POINTER;
-    effects::DiscoverScripts(); // Another host can change the shared library while this graph is open.
-    std::lock_guard<std::recursive_mutex> control(controlMutex);
-    CAutoLock guard(&lock_);
-    settings->output = requestedConfiguration_;
-    settings->effect = effects_.Snapshot(configuration.seed);
-    settings->reconnect = pendingConfigurationValid_;
-    return S_OK;
-}
-STDMETHODIMP Filter::ApplyPageSettings(const PageSettings& baseline, const PageSettings& edits) {
-    if (Reentrant()) return VFW_E_WRONG_STATE;
-    std::lock_guard<std::recursive_mutex> control(controlMutex);
-    auto output = requestedConfiguration_;
-    bool outputChanged = false;
-    // Merge just the fields edited on the page. Hosts can independently set
-    // viewport, seed and even other output fields while the dialog is open.
-    for (auto field : outputFields) {
-        if (edits.output.*field == baseline.output.*field) continue;
-        if (output.*field != baseline.output.*field) return ZP_E_EFFECT_STALE;
-        output.*field = edits.output.*field;
-        outputChanged = true;
-    }
-    const HRESULT valid = ValidateConfiguration(&output);
-    if (FAILED(valid)) return valid;
-    HRESULT effectResult = S_OK;
-    if (baseline.effect.id != edits.effect.id || baseline.effect.quality != edits.effect.quality ||
-        baseline.effect.values != edits.effect.values) {
-        effectResult = ApplyPageEffect(edits.effect, baseline.effect.serial);
-        if (FAILED(effectResult)) return effectResult;
-    }
-    const HRESULT applied = outputChanged ? ConfigureOutput(output) : S_OK;
-    if (FAILED(applied)) return applied;
-    if (outputChanged) {
-        auto expected = StartupOutput::Host;
-        startupOutput_.compare_exchange_strong(expected, StartupOutput::Saved);
-        if (WriteOutputDefaults(output) != ERROR_SUCCESS) return S_FALSE;
-    }
-    if (effectResult == S_FALSE) return S_FALSE;
-    return applied;
 }
 STDMETHODIMP Filter::GetStatus(ZPAudVizStatus* value) {
     if (!value)

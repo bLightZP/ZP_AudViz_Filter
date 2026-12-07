@@ -1,5 +1,7 @@
 namespace library_test {
 constexpr unsigned shader = 1729003;
+unsigned removeTarget = shader;
+const wchar_t* expectedLabel = L"Library test shader (HLSL)";
 bool dialogPassed = false;
 unsigned confirmations = 0;
 bool confirmationDetailsCorrect = true;
@@ -8,7 +10,7 @@ BOOL CALLBACK RemoveFromDialog(HWND dlg, LPARAM) {
         wchar_t label[80]{};
         GetDlgItemTextW(dlg, IDC_REMOVE_NAME, label, _countof(label));
         const auto defaultButton = SendMessageW(dlg, DM_GETDEFID, 0, 0);
-        confirmationDetailsCorrect &= wcscmp(label, L"Library test shader (HLSL)") == 0 &&
+        confirmationDetailsCorrect &= (!expectedLabel || wcscmp(label, expectedLabel) == 0) &&
             HIWORD(defaultButton) == DC_HASDEFID && LOWORD(defaultButton) == IDCANCEL;
         ++confirmations;
         SendDlgItemMessageW(dlg, confirmations == 1 ? IDCANCEL : IDYES, BM_CLICK, 0, 0);
@@ -18,7 +20,7 @@ BOOL CALLBACK RemoveFromDialog(HWND dlg, LPARAM) {
     const auto list = GetDlgItem(dlg, IDC_LIBRARY_LIST);
     const auto selected = SendMessageW(list, LB_GETCURSEL, 0, 0);
     const auto id = static_cast<unsigned>(SendMessageW(list, LB_GETITEMDATA, selected, 0));
-    if (id == shader && IsWindowEnabled(GetDlgItem(dlg, IDC_LIBRARY_REMOVE))) {
+    if (id == removeTarget && IsWindowEnabled(GetDlgItem(dlg, IDC_LIBRARY_REMOVE))) {
         const auto count = SendMessageW(list, LB_GETCOUNT, 0, 0);
         SendDlgItemMessageW(dlg, IDC_LIBRARY_REMOVE, BM_CLICK, 0, 0);
         const bool retained = SendMessageW(list, LB_GETCURSEL, 0, 0) == selected &&
@@ -139,6 +141,27 @@ void EffectLibraryTest(Loaded& loaded, const std::wstring& mode, const std::file
     Hr(page->Apply(), "apply pending edit after active effect removed");
     Hr(page->Deactivate(), "release page");
     Hr(page->SetObjects(0, nullptr), "detach page");
+    auto external = loaded.Create();
+    ComPtr<IZPAudVizSettings> settings, live;
+    Hr(external.As(&settings),"unconnected owner of manager dialog");
+    Hr(g.filter.As(&live),"running graph refresh");
+    ZPSettingsResult result{sizeof(result),1};
+    Check(settings->ManageEffects(nullptr,included,&result) == E_INVALIDARG,"owner required");
+    play(included);
+    removeTarget = included; expectedLabel = nullptr;
+    confirmations = 0; dialogPassed = false;
+    auto externalTimer = SetTimer(nullptr,0,20,Timer);
+    Hr(settings->ManageEffects(parent,included,&result),"public local effect manager");
+    KillTimer(nullptr,externalTimer);
+    Check(dialogPassed && result.flags == ZP_SETTINGS_LIBRARY && result.effectId == ZP_EFFECT_RIBBON,
+          "staged selection reconciled on close");
+    Hr(live->RefreshSettings(&result),"refresh after removal in another instance");
+    waitForRibbon();
+    Check(result.effectId == ZP_EFFECT_RIBBON,"live graph falls back after removal");
+    externalTimer = SetTimer(nullptr,0,20,Timer);
+    Check(settings->ManageEffects(parent,1,&result) == S_FALSE && !result.flags,"unchanged manager");
+    KillTimer(nullptr,externalTimer);
+    Hr(add(factory),"restore fixture sample");
     DestroyWindow(parent);
     Hr(g.media->Stop(), "stop graph");
 }

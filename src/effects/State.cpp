@@ -8,11 +8,11 @@ void SetDefaults(Request& value, const Definition& definition) noexcept {
     for (unsigned i = 0; i < definition.parameterCount; ++i)
         value.values[i] = definition.parameters[i].initial;
 }
+} // namespace
 bool ValidValue(const Parameter& parameter, float value) noexcept {
     return std::isfinite(value) && value >= parameter.minimum && value <= parameter.maximum &&
            (parameter.type != ZP_EFFECT_INTEGER || value == std::floor(value));
 }
-} // namespace
 State::State(unsigned initialId) noexcept : State(Tuning{initialId}) {}
 State::State(const Tuning& tuning) noexcept {
     const auto* definition = Find(tuning.id);

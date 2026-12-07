@@ -91,7 +91,7 @@ bool FrameRate(const Text& text, unsigned& num, unsigned& den) noexcept {
         ++p;
         if (!UnsignedNumber(p, den) || den > 1000000) return false;
     }
-    return !*p && num >= den && num <= 240ULL * den;
+    return !*p && prefs::ValidRate(num, den);
 }
 INT_PTR CALLBACK MeasureDialog(HWND, UINT, WPARAM, LPARAM) { return FALSE; }
 
@@ -236,7 +236,11 @@ class SettingsPage final : public CUnknown, public IPropertyPage {
             if (manager.changed) {
                 PageSettings current{};
                 if (FAILED(settings_->ReadPageSettings(&current))) { Message(L"Could not refresh settings."); return; }
-                if (manager.removedBaseline) baseline_.effect = current.effect;
+                if (manager.removedBaseline) {
+                    if (current.revision == baseline_.revision + 1 && current.lastRemoval == baseline_.effect.id)
+                        baseline_.revision = current.revision;
+                    baseline_.effect = current.effect;
+                }
                 if (manager.removedDraft) {
                     draft_.effect = current.effect;
                     parameter_ = 0;
@@ -254,8 +258,18 @@ class SettingsPage final : public CUnknown, public IPropertyPage {
         if (id == IDC_EFFECT && notification == CBN_SELCHANGE) {
             const auto selected = static_cast<unsigned>(Combo(id, CB_GETITEMDATA, Choice(id)));
             parameter_ = 0;
-            draft_.effect = selected == baseline_.effect.id ? baseline_.effect :
-                effects::State(ReadEffectTuning(selected)).Snapshot(0);
+            if (selected == baseline_.effect.id) draft_.effect = baseline_.effect;
+            else {
+                ComPtr<IZPAudVizSettings> api;
+                ZPSettingsSnapshot saved{sizeof(saved),1};
+                if (FAILED(effects_.As(&api)) || FAILED(api->ReadSettings(selected,&saved))) {
+                    Read(); Message(L"Could not load this effect's settings."); return;
+                }
+                draft_.effect = {};
+                draft_.effect.id = selected;
+                draft_.effect.quality = saved.quality;
+                for (unsigned i = 0; i < saved.count; ++i) draft_.effect.values[i] = saved.values[i].value;
+            }
             for (unsigned i = 0; i < values_.size(); ++i) values_[i] = FormatValue(draft_.effect.values[i]);
             filling_ = true;
             Combo(IDC_QUALITY, CB_SETCURSEL, draft_.effect.quality);
@@ -398,7 +412,7 @@ class SettingsPage final : public CUnknown, public IPropertyPage {
         } else if (FAILED(hr)) Message(L"The filter could not apply these settings.");
         else {
             const HRESULT read = Read();
-            if (hr == S_FALSE) Message(L"Applied for this track. Windows could not save all settings for the next track.");
+
             return read;
         }
         return hr;

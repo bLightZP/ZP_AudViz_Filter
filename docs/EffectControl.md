@@ -35,7 +35,7 @@ Deploy the `VizEffects` directory beside each filter DLL, or share one directory
 ## Host workflow
 
 1. Query v1 normally, then query the optional effects IID; keep ribbon behavior if absent.
-2. Enumerate the current catalog and initialize the UI from `GetEffectStatus().requestedId`. A new filter restores the last accepted stable ID from `HKCU\Software\Inmatrix\ZPAudViz\LastEffectId` (DWORD). Missing, invalid or retired IDs resolve to Stereo Ribbon. Both architectures restore that effect's quality and controls saved through the property page. Explicit host selections still honor the requested quality and reset controls for the active graph.
+2. Enumerate the current catalog and initialize the UI from `GetEffectStatus().requestedId`. A new filter restores the last accepted stable ID from the shared per-user preferences. A settings editor can read this ID from an unconnected filter using [IZPAudVizSettings](Settings.md). Missing, invalid or retired IDs resolve to Stereo Ribbon. Both architectures restore that effect's quality and controls saved through the property page. Explicit host selections still honor the requested quality and reset controls for the active graph.
 3. Queue selection before or during playback. Poll status at the host's ordinary UI cadence; never busy-wait on the audio/delivery thread.
 4. Fetch requested parameters/revision before an atomic edit. On a stale result refresh and reconcile the user's edit.
 5. Show requested versus active/fallback status honestly. Do not present a CPU ribbon as a native scene, or a processed failed request as successful activation.

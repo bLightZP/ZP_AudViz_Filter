@@ -46,9 +46,9 @@ struct MpcTestProfile {
 };
 struct OffscreenOrientationWindow {
     HWND value = nullptr;
-    OffscreenOrientationWindow(int width, int height) {
+    OffscreenOrientationWindow(int width, int height, DWORD extraStyle = WS_EX_TOOLWINDOW) {
         const int x = GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN) + 4096;
-        value = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"STATIC", L"AudViz isolated orientation",
+        value = CreateWindowExW(WS_EX_NOACTIVATE | extraStyle, L"STATIC", L"AudViz isolated orientation",
                                WS_POPUP, x, 0, width, height, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
         Check(value != nullptr, "offscreen orientation window");
         ShowWindow(value, SW_SHOWNOACTIVATE);

@@ -12,6 +12,7 @@
 #include "analysis/Analyzer.h"
 #include "effects/State.h"
 #include "filter/PropertyPage.h"
+#include "filter/Preferences.h"
 #ifdef ZP_TESTING
 #include "filter/TestControl.h"
 #endif
@@ -136,6 +137,7 @@ class Filter final : public CBaseFilter,
                      public IPageEffectLibrary,
                      public IZPAudVizControl,
                      public IZPAudVizViewport,
+                     public IZPAudVizSettings,
                      public IZPAudVizEffects
 #ifdef ZP_TESTING
     ,
@@ -175,8 +177,10 @@ class Filter final : public CBaseFilter,
                               WCHAR* name, std::uint32_t capacity, std::uint32_t* required) override;
     STDMETHODIMP GetPalette(std::uint32_t effectId, std::uint32_t index, ZPEffectPaletteInfo* info,
                             WCHAR* name, std::uint32_t capacity, std::uint32_t* required) override;
-    static effects::Tuning ReadRememberedEffect() noexcept;
-    HRESULT ApplyPageEffect(const effects::Request& request, std::uint64_t expected);
+    STDMETHODIMP ReadSettings(uint32_t effectId, ZPSettingsSnapshot* snapshot) override;
+    STDMETHODIMP CommitSettings(uint64_t expected, uint32_t count, const ZPSettingsEdit* edits, ZPSettingsResult* result) override;
+    STDMETHODIMP RefreshSettings(ZPSettingsResult* result) override;
+    STDMETHODIMP ManageEffects(HWND owner, uint32_t stagedId, ZPSettingsResult* result) override;
     STDMETHODIMP SelectEffect(const ZPEffectSelection* request, std::uint64_t* serial) override;
     STDMETHODIMP SetParameters(const ZPEffectParameterBatch* batch, const ZPEffectParameterValue* values,
                                std::uint64_t* serial) override;
@@ -213,6 +217,9 @@ class Filter final : public CBaseFilter,
 #endif
 
   private:
+    Filter(HRESULT* hr, const prefs::Startup& saved);
+    HRESULT Refresh(const prefs::Store& store, ZPSettingsResult& result);
+    uint64_t appliedSettingsRevision_{};
     effects::State effects_;
     struct AudioRoute {
         Microsoft::WRL::ComPtr<IMemAllocator> incoming, outgoing;

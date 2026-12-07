@@ -50,3 +50,26 @@ Core ABI v1 remains frozen. The separate Milestone 2 effect-control API is still
 ## Validation
 
 Run `tools/Test-Delphi.ps1` from the repository root. It builds with the installed Delphi 7 `dcc32` and Delphi 10.3 `dcc64`, then checks the legacy and standalone bindings against matching Debug/Release DLLs. Standalone checks cover every record layout and COM method, the installed catalog entries, UTF-16 buffers, unsigned seed bit patterns, revisions, COM identity and clean unload. They use stopped filter instances and do not run a renderer or performance benchmark.
+
+## Settings editor
+
+Both standalone units declare IZPAudVizSettings, the fixed-size records, flags and initialization helpers. Query an unconnected filter in the UI process. Query the running filter separately in its graph process.
+
+~~~pascal
+OleCheck(EditorFilter.QueryInterface(IID_IZPAudVizSettings, Settings));
+ZPAudVizInitSettingsSnapshot(Saved);
+OleCheck(Settings.ReadSettings(0, Saved));
+{ Pass a stable effect ID to browse its tuning without activating it. }
+ZPAudVizInitSettingsEdit(Edit);
+Edit.Field := ZP_SETTINGS_RATE;
+Edit.First := 30000;
+Edit.Second := 1001;
+ZPAudVizInitSettingsResult(Change);
+HR := Settings.CommitSettings(Saved.Revision, 1, @Edit, Change);
+if HR = ZP_E_EFFECT_STALE then
+  OleCheck(Settings.ReadSettings(0, Saved))  { compare before reapplying }
+else
+  OleCheck(HR);
+~~~
+
+After a successful commit, notify the graph process. Initialize a fresh result and call GraphSettings.RefreshSettings(Change) on the graph thread. Test for ZP_S_RECONNECT_REQUIRED explicitly before the generic success check. Continue at the negotiated rate until a suitable video reconnect. On the UI thread call Settings.ManageEffects(Form.Handle, StagedID, Change) for the local effect library dialog. Change.EffectID returns the surviving staged selection. Refresh the catalog when (Change.Flags and ZP_SETTINGS_LIBRARY) <> 0. [Exact signatures, field ownership, sizes, defaults and HRESULTs](../../docs/Settings.md)
