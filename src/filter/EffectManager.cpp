@@ -1,5 +1,6 @@
 #include "filter/EffectManager.h"
 #include "filter/PropertyPageIds.h"
+#include "effects/EffectLibrary.h"
 #include <commdlg.h>
 #include <string>
 #include <array>
@@ -13,6 +14,13 @@ unsigned Selected(HWND dlg) {
 }
 void Selection(HWND dlg) {
     const auto id = Selected(dlg);
+    const auto row = SendDlgItemMessageW(dlg, IDC_LIBRARY_LIST, LB_GETCURSEL, 0, 0);
+    const auto count = SendDlgItemMessageW(dlg, IDC_LIBRARY_LIST, LB_GETCOUNT, 0, 0);
+    const bool up = row > 0, down = row >= 0 && row + 1 < count;
+    EnableWindow(GetDlgItem(dlg, IDC_LIBRARY_TOP), up);
+    EnableWindow(GetDlgItem(dlg, IDC_LIBRARY_UP), up);
+    EnableWindow(GetDlgItem(dlg, IDC_LIBRARY_DOWN), down);
+    EnableWindow(GetDlgItem(dlg, IDC_LIBRARY_BOTTOM), down);
     EnableWindow(GetDlgItem(dlg, IDC_LIBRARY_REMOVE), id && id != ZP_EFFECT_RIBBON);
     SetDlgItemTextW(dlg, IDC_LIBRARY_STATUS, id == ZP_EFFECT_RIBBON ? L"Stereo Ribbon is built in and always available." : L"");
 }
@@ -39,6 +47,15 @@ void Refresh(HWND dlg, EffectManager& manager, unsigned preferred) {
     SendMessageW(list, LB_SETCURSEL, selected, 0);
     Selection(dlg);
     if (FAILED(hr)) SetDlgItemTextW(dlg, IDC_LIBRARY_STATUS, L"Could not load the complete effect list.");
+}
+void Move(HWND dlg, EffectManager& manager, effects::LibraryMove move) {
+    const auto id = Selected(dlg);
+    if (!id) return;
+    bool changed{};
+    const auto error = effects::MoveEffect(id, move, changed);
+    manager.changed |= changed;
+    Refresh(dlg, manager, id);
+    if (!error.empty()) SetDlgItemTextW(dlg, IDC_LIBRARY_STATUS, error.c_str());
 }
 void Add(HWND dlg, EffectManager& manager) {
     std::array<wchar_t, 32768> path{};
@@ -117,6 +134,10 @@ INT_PTR CALLBACK ManagerDialog(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
         case IDOK: case IDCANCEL: EndDialog(dlg, LOWORD(w)); return TRUE;
         case IDC_LIBRARY_ADD: Add(dlg, *manager); return TRUE;
         case IDC_LIBRARY_REMOVE: Remove(dlg, *manager); return TRUE;
+        case IDC_LIBRARY_TOP: Move(dlg, *manager, effects::LibraryMove::Top); return TRUE;
+        case IDC_LIBRARY_UP: Move(dlg, *manager, effects::LibraryMove::Up); return TRUE;
+        case IDC_LIBRARY_DOWN: Move(dlg, *manager, effects::LibraryMove::Down); return TRUE;
+        case IDC_LIBRARY_BOTTOM: Move(dlg, *manager, effects::LibraryMove::Bottom); return TRUE;
         case IDC_LIBRARY_LIST:
             if (HIWORD(w) == LBN_SELCHANGE) Selection(dlg);
             return TRUE;

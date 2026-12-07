@@ -37,7 +37,8 @@ struct Library {
     // Render requests may retain pointers after a catalog refresh.
     std::map<fs::path, Item> parsed;
     std::vector<Item> ordered, queue, retired;
-    unsigned metadataHash = 0;
+    std::vector<const Definition*> catalog{Find(ZP_EFFECT_RIBBON)};
+    unsigned metadataHash = ZP_EFFECT_RIBBON * 16777619u;
     unsigned filterInstances = 0;
     bool running = false, suspended = false;
     std::vector<HANDLE> threads;
@@ -339,8 +340,24 @@ void Scan() {
         std::sort(folders.begin(), folders.end());
         for (const auto& folder : folders) collect(folder, true, hasProjectM, false);
     }
+    std::vector<const Definition*> catalog{Find(ZP_EFFECT_RIBBON)};
+    catalog.reserve(next.size() + 1);
+    for (const auto& item : next) catalog.push_back(&item->definition);
+    std::vector<unsigned> order;
+    if (!shared.empty() && ReadEffectOrder(shared, order) && !order.empty()) {
+        std::map<unsigned, size_t> ranks;
+        for (size_t i = 0; i < order.size(); ++i) ranks.emplace(order[i], i);
+        auto rank = [&](unsigned id) {
+            const auto it = ranks.find(id);
+            return it == ranks.end() ? order.size() : it->second;
+        };
+        // Newly discovered effects follow the saved entries in their usual discovery order.
+        std::stable_sort(catalog.begin(), catalog.end(), [&](const Definition* a, const Definition* b) {
+            return rank(a->id) < rank(b->id);
+        });
+    }
     std::lock_guard lock(store->mutex);
-    if (next == store->ordered) return;
+    if (next == store->ordered && catalog == store->catalog) return;
     for (auto& old : store->ordered) {
         if (std::find(next.begin(), next.end(), old) != next.end()) continue;
         old->visible.store(false);
@@ -368,6 +385,9 @@ void Scan() {
         store->metadataHash = (store->metadataHash ^ item->metadataHash) * 16777619u;
     }
     store->ordered.swap(next);
+    store->catalog.swap(catalog);
+    for (const auto* entry : store->catalog)
+        store->metadataHash = (store->metadataHash ^ entry->id) * 16777619u;
     Start(store);
 }
 Library& Current() {
@@ -426,10 +446,10 @@ void DiscoverScripts() noexcept {
     } catch (...) {
     }
 }
-const Definition* ScriptAt(unsigned i) noexcept {
+const Definition* At(unsigned i) noexcept {
     auto& s = Current();
     std::lock_guard lock(s.mutex);
-    return i < s.ordered.size() ? &s.ordered[i]->definition : nullptr;
+    return i < s.catalog.size() ? s.catalog[i] : nullptr;
 }
 const Definition* FindScript(unsigned id) noexcept {
     auto& s = Current();

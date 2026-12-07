@@ -15,7 +15,6 @@ void ScriptFilterOpened();
 void ScriptFilterClosed() noexcept;
 bool ScriptWorkerActive() noexcept;
 void DiscoverScripts() noexcept;
-const Definition* ScriptAt(unsigned index) noexcept;
 const Definition* FindScript(unsigned id) noexcept;
 unsigned ScriptCount(unsigned* fingerprint = nullptr) noexcept;
 const wchar_t* ProjectMPresetPath(unsigned id) noexcept;

@@ -3,12 +3,16 @@
 #include "effects/ScriptCompiler.h"
 #include <objbase.h>
 #include <sddl.h>
+#include <algorithm>
 #include <fstream>
+#include <set>
 #include <stdexcept>
 
 namespace zp::effects {
 namespace fs = std::filesystem;
 namespace {
+constexpr DWORD maxOrderBytes = 4 * 1024 * 1024;
+constexpr wchar_t orderFile[] = L"effect-order.bin";
 bool Directory(const fs::path& path) {
     const auto attrs = GetFileAttributesW(path.c_str());
     return attrs != INVALID_FILE_ATTRIBUTES &&
@@ -101,6 +105,80 @@ fs::path HiddenSample(const fs::path& root, unsigned id) {
 bool IsImportFolder(const fs::path& path) {
     const auto name = path.filename().wstring();
     return name.size() == 38 && name.front() == L'{' && name.back() == L'}' && Directory(path);
+}
+bool ReadEffectOrder(const fs::path& root, std::vector<unsigned>& ids) {
+    ids.clear();
+    static_assert(sizeof(unsigned) == 4);
+    Handle file{CreateFileW((root / orderFile).c_str(), GENERIC_READ,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                            FILE_FLAG_OPEN_REPARSE_POINT, nullptr)};
+    if (file.value == INVALID_HANDLE_VALUE) {
+        const auto error = GetLastError();
+        return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+    }
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!GetFileInformationByHandle(file.value, &info) ||
+        (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY))) return false;
+    // An invalid file falls back to discovery order and can be replaced by the next move.
+    if (info.nFileSizeHigh || info.nFileSizeLow > maxOrderBytes || info.nFileSizeLow % sizeof(unsigned))
+        return true;
+    std::vector<unsigned> saved(info.nFileSizeLow / sizeof(unsigned));
+    DWORD bytes{};
+    if (!saved.empty() && (!ReadFile(file.value, saved.data(), info.nFileSizeLow, &bytes, nullptr) ||
+                           bytes != info.nFileSizeLow)) return false;
+    ids.swap(saved);
+    return true;
+}
+std::wstring MoveEffect(unsigned id, LibraryMove move, bool& changed) {
+    changed = false;
+    try {
+        const auto root = SharedEffects();
+        LibraryLock lock(root);
+        DiscoverScripts();
+        std::vector<unsigned> visible;
+        const auto count = Count();
+        for (unsigned i = 0; i < count; ++i) {
+            const auto* entry = At(i);
+            if (!entry) return L"The library changed. Try moving the effect again.";
+            visible.push_back(entry->id);
+        }
+        const auto row = std::find(visible.begin(), visible.end(), id);
+        if (row == visible.end()) return L"This effect is no longer in the shared library.";
+        const bool earlier = move == LibraryMove::Top || move == LibraryMove::Up;
+        if (earlier ? row == visible.begin() : row + 1 == visible.end()) return {};
+
+        // Retain slots for effects unavailable to this host, including an optional projectM installation.
+        std::vector<unsigned> saved;
+        if (!ReadEffectOrder(root, saved)) return L"Could not read the shared effect order.";
+        std::set<unsigned> seen;
+        std::vector<unsigned> order;
+        for (const auto& list : {&saved, &visible})
+            for (unsigned entry : *list)
+                if (entry && seen.insert(entry).second) order.push_back(entry);
+        const auto from = std::find(order.begin(), order.end(), id);
+        if (earlier) {
+            const auto to = move == LibraryMove::Top ? order.begin() : std::find(order.begin(), from, *(row - 1));
+            if (to == from) return L"The library changed. Try moving the effect again.";
+            std::rotate(to, from, from + 1);
+        } else {
+            const auto to = move == LibraryMove::Bottom ? order.end() - 1 : std::find(from + 1, order.end(), *(row + 1));
+            if (to == order.end()) return L"The library changed. Try moving the effect again.";
+            std::rotate(from, from + 1, to + 1);
+        }
+        if (order.size() > maxOrderBytes / sizeof(unsigned)) return L"The effect order is too large to save.";
+        const auto temp = root / (L"order-" + NewKey() + L".tmp");
+        try {
+            WriteNewFile(temp, order.data(), static_cast<DWORD>(order.size() * sizeof(unsigned)));
+            if (!MoveFileExW(temp.c_str(), (root / orderFile).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+                throw std::runtime_error("Could not save the shared effect order.");
+        } catch (...) {
+            DeleteFileW(temp.c_str());
+            throw;
+        }
+        changed = true;
+        DiscoverScripts();
+        return {};
+    } catch (const std::exception& e) { return ErrorText(e); }
 }
 std::wstring ImportEffect(const fs::path& source, unsigned& id) {
     try {

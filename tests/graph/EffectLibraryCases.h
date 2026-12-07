@@ -5,6 +5,49 @@ const wchar_t* expectedLabel = L"Library test shader (HLSL)";
 bool dialogPassed = false;
 unsigned confirmations = 0;
 bool confirmationDetailsCorrect = true;
+bool movesPassed = false;
+unsigned moveTarget{};
+BOOL CALLBACK ReorderDialog(HWND dlg, LPARAM) {
+    const auto list = GetDlgItem(dlg, IDC_LIBRARY_LIST);
+    if (!list) return TRUE;
+    const auto count = SendMessageW(list, LB_GETCOUNT, 0, 0);
+    auto item = [&](LRESULT i) { return static_cast<unsigned>(SendMessageW(list, LB_GETITEMDATA, i, 0)); };
+    auto verify = [&](unsigned id, LRESULT row) {
+        return SendMessageW(list, LB_GETCURSEL, 0, 0) == row && item(row) == id &&
+            bool(IsWindowEnabled(GetDlgItem(dlg, IDC_LIBRARY_TOP))) == (row > 0) &&
+            bool(IsWindowEnabled(GetDlgItem(dlg, IDC_LIBRARY_UP))) == (row > 0) &&
+            bool(IsWindowEnabled(GetDlgItem(dlg, IDC_LIBRARY_DOWN))) == (row + 1 < count) &&
+            bool(IsWindowEnabled(GetDlgItem(dlg, IDC_LIBRARY_BOTTOM))) == (row + 1 < count);
+    };
+    auto click = [&](int button) { SendDlgItemMessageW(dlg, button, BM_CLICK, 0, 0); };
+    std::vector<unsigned> others;
+    for (LRESULT i = 0; i < count; ++i)
+        if (item(i) != moveTarget) others.push_back(item(i));
+    click(IDC_LIBRARY_TOP);
+    bool ok = verify(moveTarget, 0);
+    click(IDC_LIBRARY_DOWN);
+    ok &= verify(moveTarget, 1);
+    click(IDC_LIBRARY_BOTTOM);
+    ok &= verify(moveTarget, count - 1);
+    click(IDC_LIBRARY_UP);
+    ok &= verify(moveTarget, count - 2);
+    click(IDC_LIBRARY_TOP);
+    ok &= verify(moveTarget, 0);
+    for (size_t i = 0; i < others.size(); ++i) ok &= others[i] == item(i + 1);
+    for (LRESULT i = 0; i < count; ++i) {
+        if (item(i) != ZP_EFFECT_RIBBON) continue;
+        SendMessageW(list, LB_SETCURSEL, i, 0);
+        SendMessageW(dlg, WM_COMMAND, MAKEWPARAM(IDC_LIBRARY_LIST, LBN_SELCHANGE), reinterpret_cast<LPARAM>(list));
+        click(IDC_LIBRARY_BOTTOM);
+        movesPassed = ok && verify(ZP_EFFECT_RIBBON, count - 1) && !IsWindowEnabled(GetDlgItem(dlg, IDC_LIBRARY_REMOVE));
+        break;
+    }
+    click(IDOK);
+    return FALSE;
+}
+VOID CALLBACK ReorderTimer(HWND, UINT, UINT_PTR, DWORD) {
+    EnumThreadWindows(GetCurrentThreadId(), ReorderDialog, 0);
+}
 BOOL CALLBACK RemoveFromDialog(HWND dlg, LPARAM) {
     if (GetDlgItem(dlg, IDC_REMOVE_NAME)) {
         wchar_t label[80]{};
@@ -28,7 +71,8 @@ BOOL CALLBACK RemoveFromDialog(HWND dlg, LPARAM) {
         if (retained) SendDlgItemMessageW(dlg, IDC_LIBRARY_REMOVE, BM_CLICK, 0, 0);
         dialogPassed = retained && confirmations == 2 && confirmationDetailsCorrect &&
             SendMessageW(list, LB_GETCOUNT, 0, 0) == count - 1 &&
-            SendMessageW(list, LB_GETCURSEL, 0, 0) == 0 && !IsWindowEnabled(GetDlgItem(dlg, IDC_LIBRARY_REMOVE));
+            SendMessageW(list, LB_GETITEMDATA, SendMessageW(list, LB_GETCURSEL, 0, 0), 0) == ZP_EFFECT_RIBBON &&
+            !IsWindowEnabled(GetDlgItem(dlg, IDC_LIBRARY_REMOVE));
     }
     SendDlgItemMessageW(dlg, IDOK, BM_CLICK, 0, 0);
     return FALSE;
@@ -50,15 +94,21 @@ void EffectLibraryTest(Loaded& loaded, const std::wstring& mode, const std::file
     ComPtr<IZPAudVizEffects> api;
     Hr(g.filter.As(&library), "property page library interface");
     Hr(g.filter.As(&api), "effect API");
-    auto available = [&](unsigned id) {
+    auto catalogInfo = [&]() {
         ZPEffectCatalogInfo catalog{sizeof(catalog), 1};
         Hr(api->GetCatalog(&catalog), "read catalog");
-        for (unsigned i = 0; i < catalog.count; ++i) {
-            ZPEffectInfo item{sizeof(item), 1};
-            wchar_t name[300]; unsigned required;
-            Hr(api->GetEffect(i, &item, name, _countof(name), &required), "read catalog row");
-            if (item.id == id) return true;
-        }
+        return catalog;
+    };
+    auto rowId = [&](unsigned i) {
+        ZPEffectInfo item{sizeof(item), 1};
+        wchar_t name[300]; unsigned required;
+        Hr(api->GetEffect(i, &item, name, _countof(name), &required), "read catalog row");
+        return item.id;
+    };
+    auto available = [&](unsigned id) {
+        const auto count = catalogInfo().count;
+        for (unsigned i = 0; i < count; ++i)
+            if (rowId(i) == id) return true;
         return false;
     };
     wchar_t error[512]; unsigned id{};
@@ -88,6 +138,7 @@ void EffectLibraryTest(Loaded& loaded, const std::wstring& mode, const std::file
     Check(bool(std::ifstream(milkIdFile) >> milk), "saved preset ID");
     if (mode == L"library-check") {
         Check(!available(shader) && !available(milk) && available(included), "persistent library after reopening");
+        Check(rowId(catalogInfo().count - 1) == ZP_EFFECT_RIBBON, "shared order persists across processes");
         return;
     }
     Check(available(shader) && available(milk) && !available(included), "reopened profile");
@@ -113,6 +164,22 @@ void EffectLibraryTest(Loaded& loaded, const std::wstring& mode, const std::file
         }
     };
     play(milk);
+    HWND parent = CreateWindowExW(WS_EX_NOACTIVATE, L"STATIC", L"", WS_POPUP, 0, 0, 800, 600, nullptr, nullptr, nullptr, nullptr);
+    ComPtr<IZPAudVizSettings> live;
+    Hr(g.filter.As(&live), "running graph settings");
+    ZPSettingsResult result{sizeof(result),1};
+    const auto original = catalogInfo();
+    moveTarget = milk;
+    const auto reorderTimer = SetTimer(nullptr, 0, 25, ReorderTimer);
+    Check(reorderTimer != 0, "reorder dialog driver");
+    const auto moved = live->ManageEffects(parent, milk, &result);
+    KillTimer(nullptr, reorderTimer);
+    Check(moved == S_OK && result.flags == ZP_SETTINGS_LIBRARY && result.effectId == milk && movesPassed,
+          "move buttons preserve selection, honor boundaries and report library changes");
+    const auto reordered = catalogInfo();
+    Check(reordered.revision != original.revision && reordered.count == original.count &&
+          rowId(0) == milk && rowId(reordered.count - 1) == ZP_EFFECT_RIBBON &&
+          EffectStatus(api.Get()).activeId == milk, "catalog order changes during playback");
     Hr(remove(milk), "remove playing preset");
     waitForRibbon();
     play(shader);
@@ -122,7 +189,6 @@ void EffectLibraryTest(Loaded& loaded, const std::wstring& mode, const std::file
     Hr(direct->CreatePage(CLSID_ZPAudVizPropertyPage, &page), "property page");
     IUnknown* object = g.filter.Get();
     Hr(page->SetObjects(1, &object), "connect page");
-    HWND parent = CreateWindowExW(WS_EX_NOACTIVATE, L"STATIC", L"", WS_POPUP, 0, 0, 800, 600, nullptr, nullptr, nullptr, nullptr);
     RECT bounds{0, 0, 800, 600};
     Hr(page->Activate(parent, &bounds, FALSE), "activate page");
     auto dialog = FindWindowExW(parent, nullptr, L"#32770", nullptr);
@@ -134,6 +200,9 @@ void EffectLibraryTest(Loaded& loaded, const std::wstring& mode, const std::file
     SendDlgItemMessageW(dialog, IDC_MANAGE_EFFECTS, BM_CLICK, 0, 0);
     KillTimer(nullptr, timer);
     Check(dialogPassed && !available(shader), "remove button and built-in protection");
+    const auto combo = GetDlgItem(dialog, IDC_EFFECT);
+    Check(SendMessageW(combo, CB_GETITEMDATA, SendMessageW(combo, CB_GETCOUNT, 0, 0) - 1, 0) == ZP_EFFECT_RIBBON,
+          "property page lists effects in shared order");
     waitForRibbon();
     wchar_t rate[20]{};
     GetDlgItemTextW(dialog, IDC_RATE, rate, _countof(rate));
@@ -142,10 +211,8 @@ void EffectLibraryTest(Loaded& loaded, const std::wstring& mode, const std::file
     Hr(page->Deactivate(), "release page");
     Hr(page->SetObjects(0, nullptr), "detach page");
     auto external = loaded.Create();
-    ComPtr<IZPAudVizSettings> settings, live;
+    ComPtr<IZPAudVizSettings> settings;
     Hr(external.As(&settings),"unconnected owner of manager dialog");
-    Hr(g.filter.As(&live),"running graph refresh");
-    ZPSettingsResult result{sizeof(result),1};
     Check(settings->ManageEffects(nullptr,included,&result) == E_INVALIDARG,"owner required");
     play(included);
     removeTarget = included; expectedLabel = nullptr;

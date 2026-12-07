@@ -6,13 +6,13 @@ ZP AudViz is a Windows DirectShow filter that turns audio into a synchronized vi
 
 ## Using the filter
 
-Run `ZPAudViz-Setup.exe` to install the filter, its property page and effects. Setup defaults to `Program Files\ZP AudViz` and registers the filter for all users. On 64-bit Windows it registers both builds in the DirectShow Filters category as **ZP AudViz**. The filter is available for explicit selection in either architecture. Open the filter’s **Properties** in the host to select an effect, adjust its controls or change the resolution limit and frame rate. **Apply** saves the settings across tracks. Hosts can report the viewing area for live resizing. [Viewport notification](docs/Contract.md#match-the-viewing-area)
+Run `ZPAudViz_<version>.exe` to install the filter, its property page and effects. Setup defaults to `Program Files\ZP AudViz` and registers the filter for all users. On 64-bit Windows it registers both builds in the DirectShow Filters category as **ZP AudViz**. The filter is available for explicit selection in either architecture. Open the filter’s **Properties** in the host to select an effect, adjust its controls or change the resolution limit and frame rate. **Apply** saves the settings across tracks. Hosts can report the viewing area for live resizing. [Viewport notification](docs/Contract.md#match-the-viewing-area)
 
 DirectShow players include MPC-HC, MPC-BE and Zoom Player. To integrate the visualization, a host creates `CLSID_ZPAudViz` as an `IBaseFilter`, routes audio through the filter and connects its video output to a video renderer. The host controls graph construction and presentation. [Filter and pin contract](docs/Contract.md) · [Effect control API](docs/EffectControl.md) · [Delphi bindings](interop/delphi/README.md)
 
 ## Effects
 
-- **Stereo Ribbon** is built into the filter. The installer includes 15 additional HLSL effects. Open **Properties → Manage effects → Add file** to add HLSL or MilkDrop scripts to the machine-wide library at `%ProgramData%\ZP AudViz Effects`. Both filter architectures and all Windows accounts share additions and removals. The filter compiles them in the background and caches the bytecode. [Effect library](docs/NativeLibrary.md) · [Creating effects](VizEffects/Creating%20effects.md)
+- **Stereo Ribbon** is built into the filter. The installer includes 15 additional HLSL effects. Open **Properties → Manage effects → Add file** to add HLSL or MilkDrop scripts to the machine-wide library at `%ProgramData%\ZP AudViz Effects`. Use the move buttons to set the playback order, including the position of Stereo Ribbon. Both filter architectures and all Windows accounts share the library and its order. The filter compiles them in the background and caches the bytecode. [Effect library](docs/NativeLibrary.md) · [Creating effects](VizEffects/Creating%20effects.md)
 - **projectM** adds MilkDrop preset support and ships with *Resonant Tide* and *Memories of Green*. Add additional .milk presets through **Manage effects**. [Plugin setup and requirements](plugins/projectM/README.md)
 
 ## Building on Windows
@@ -30,7 +30,7 @@ The build produces `out\x86-release\ZPAudViz.dll` and `out\x64-release\ZPAudViz.
 .\installer\Build-Installer.ps1
 ```
 
-The installer is written to `out\ZPAudViz-Setup.exe`. Run `BuildInstaller.bat` to rebuild both Release architectures and place the installer in the project root.
+The installer is written to `out\ZPAudViz_<version>.exe`. Run `BuildInstaller.bat` to rebuild both Release architectures and place the installer in the project root.
 
 ## Licensing
 

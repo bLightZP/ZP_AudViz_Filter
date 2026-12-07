@@ -28,18 +28,22 @@ BEGIN
     LTEXT           "", IDC_MESSAGE, 9, 197, 286, 22
 END
 
-IDD_EFFECT_MANAGER DIALOGEX 0, 0, 307, 208
+IDD_EFFECT_MANAGER DIALOGEX 0, 0, 387, 208
 STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Manage effects"
 FONT 9, "Segoe UI"
 BEGIN
-    LTEXT           "Effects in the &shared library", -1, 9, 9, 277, 11
+    LTEXT           "Effects in &playback order", -1, 9, 9, 289, 11
     LISTBOX         IDC_LIBRARY_LIST, 9, 23, 289, 107, LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON      "Move to &top", IDC_LIBRARY_TOP, 305, 23, 73, 16
+    PUSHBUTTON      "Move &up", IDC_LIBRARY_UP, 305, 43, 73, 16
+    PUSHBUTTON      "Move &down", IDC_LIBRARY_DOWN, 305, 63, 73, 16
+    PUSHBUTTON      "Move to &bottom", IDC_LIBRARY_BOTTOM, 305, 83, 73, 16
     PUSHBUTTON      "&Add file...", IDC_LIBRARY_ADD, 9, 136, 64, 16
     PUSHBUTTON      "&Remove", IDC_LIBRARY_REMOVE, 79, 136, 58, 16
-    LTEXT           "", IDC_LIBRARY_STATUS, 9, 157, 289, 22
-    LTEXT           "Changes take effect immediately for everyone on this PC.", -1, 9, 185, 219, 18
-    DEFPUSHBUTTON   "Close", IDOK, 243, 184, 55, 16
+    LTEXT           "", IDC_LIBRARY_STATUS, 9, 157, 369, 22
+    LTEXT           "Changes take effect immediately for everyone on this PC.", -1, 9, 185, 289, 18
+    DEFPUSHBUTTON   "Close", IDOK, 323, 184, 55, 16
 END
 
 IDD_CONFIRM_REMOVE DIALOGEX 0, 0, 259, 85

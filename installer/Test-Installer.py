@@ -133,8 +133,12 @@ def main():
     live_key = rf"{USER_CLASSES}\{PAGE}\InprocServer32"
     with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, live_key, access=winreg.KEY_SET_VALUE | VIEWS[0][1]) as server:
         winreg.SetValueEx(server, "", 0, winreg.REG_SZ, str(DEST / "ZPAudViz32.dll"))
+    order = library / "effect-order.bin"
+    saved_order = bytes.fromhex("01 00 4d d0 01 00 00 00")  # Resonant Tide, then Stereo Ribbon
+    order.write_bytes(saved_order)
     run(setup, "")  # An upgrade reuses the filter's own recorded location.
     assert read(live_key, "", VIEWS[0][1]) == str(DEST / "ZPAudViz32.dll"), "valid per-user override lost"
+    assert order.read_bytes() == saved_order, "Upgrade changed the playback order"
     assert repair.read_bytes() == (ROOT / "VizEffects" / repair.name).read_bytes()
     assert all(file.read_bytes() == b"user edits" for file in edited)
     # Simulate a newer COM server taking ownership before uninstall.
@@ -164,6 +168,7 @@ def main():
         winreg.DeleteKeyEx(winreg.HKEY_CURRENT_USER, key, view)
     for _, view in VIEWS:
         remove_fixture(FIXTURE, view)
+    assert order.read_bytes() == saved_order, "Uninstall changed the playback order"
     assert custom.read_bytes() == b"[preset00]" and hidden.exists(), "Installer modified shared library"
     print(f"Verified isolated install, upgrade and uninstall in {WORK}")
 

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(ZPAudViz VERSION 1.1.0 LANGUAGES C CXX RC)
+project(ZPAudViz VERSION 1.1.1 LANGUAGES C CXX RC)
 if(NOT WIN32 OR NOT MSVC)
   message(FATAL_ERROR "Windows/MSVC is required. Use Build.ps1.")
 endif()

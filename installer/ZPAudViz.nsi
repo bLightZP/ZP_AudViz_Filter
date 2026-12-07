@@ -27,7 +27,7 @@ Unicode true
   !define CLASSES "Software\Classes\CLSID"
   !define USERCLASSES "${CLASSES}"
   !define PRODUCT "${ARP}\ZPAudViz"
-  OutFile "${ROOT}\out\ZPAudViz-Setup.exe"
+  OutFile "${ROOT}\out\ZPAudViz_${PRODUCT_VERSION}.exe"
 !endif
 
 VIProductVersion "${PRODUCT_VERSION}.0"

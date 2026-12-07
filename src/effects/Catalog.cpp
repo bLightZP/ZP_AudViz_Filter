@@ -7,9 +7,6 @@ namespace zp::effects {
 const Definition* Find(unsigned id, bool) noexcept {
     return id == ZP_EFFECT_RIBBON ? &GeneratedCatalog[0] : FindScript(id);
 }
-const Definition* At(unsigned index) noexcept {
-    return index ? ScriptAt(index - 1) : &GeneratedCatalog[0];
-}
 unsigned Count() noexcept {
     return ScriptCount() + 1;
 }
