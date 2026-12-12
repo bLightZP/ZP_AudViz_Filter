@@ -260,15 +260,20 @@ class Filter final : public CBaseFilter,
     std::shared_ptr<AudioRoute> AudioSnapshot() noexcept;
     ZPAudVizConfiguration pendingConfiguration_{};
     ZPAudVizConfiguration requestedConfiguration_ = ZPAudVizDefaultConfiguration();
+    // Fixed-size hosts can stage another format while this one is still connected.
+    ZPAudVizConfiguration fixedConfiguration_ = ZPAudVizDefaultConfiguration();
+    bool fixedCapped_ = false, connectedViewport_ = false;
     enum class StartupOutput { Host, Saved, Complete };
     std::atomic<StartupOutput> startupOutput_{StartupOutput::Host};
     HRESULT ConfigureOutput(ZPAudVizConfiguration candidate);
     // Raw destination size is per instance. The UI thread posts, the render worker consumes.
+    std::atomic<bool> autoResolution_{true};
     std::atomic<bool> viewportMode_{false};
     uint32_t viewportWidth_ = 0, viewportHeight_ = 0, viewportLimit_ = ZP_RESOLUTION_1440P;
     std::atomic<uint64_t> viewportRevision_{0};
     std::atomic<uint64_t> viewportDue_{0};
     void ApplyViewport(ZPAudVizConfiguration& config) const noexcept;
+    void AcceptSize(const ZPAudVizConfiguration& config) noexcept;
     bool pendingCapped_ = false, pendingConfigurationValid_ = false;
     void ApplyPending() noexcept;
     std::atomic<unsigned> controlRequests_{0};

@@ -36,11 +36,11 @@ void ViewportTest(Loaded& loaded, bool cpu) {
     const int segments = g.video->pin.segmentCount;
     int packet = 0;
     REFERENCE_TIME play = 0;
-    const REFERENCE_TIME interval = cpu ? 666667 : 166667;
+    const REFERENCE_TIME interval = 166667;
     auto tick = [&] {
         auto expected = g.SendTone(packet++);
         Compare(expected, g.audio->pin.observations.back());
-        play = REFERENCE_TIME(packet) * 10000000 / (cpu ? 15 : 60);
+        play = REFERENCE_TIME(packet) * 10000000 / 60;
         manual->fixed = play;
         const auto until = GetTickCount64() + 4000;
         while (g.video->pin.lastVideoStart < play - 2 && GetTickCount64() < until) Sleep(1);
@@ -103,7 +103,7 @@ void ViewportTest(Loaded& loaded, bool cpu) {
 }
 
 // Exercise the actual destination-size API on the installed DirectShow renderer.
-void RendererViewportTest(Loaded& loaded, bool evr) {
+void RendererViewportTest(Loaded& loaded, bool evr, bool adaptive = false) {
     OffscreenOrientationWindow window(320, 180);
     Graph g(loaded, false);
     ComPtr<IZPAudVizViewport> viewport;
@@ -157,6 +157,14 @@ void RendererViewportTest(Loaded& loaded, bool evr) {
     move(320, 180);
     Hr(g.media->Run(), "renderer resize playback");
     Wait([&] { return Status(g.control.Get()).delivered >= 6; }, 7000, "initial renderer frames");
+    if (adaptive) {
+        return AdaptiveRenderer(g, window.value, [&](unsigned width, unsigned height) {
+            SIZE actual{};
+            if (display) display->GetNativeVideoSize(&actual, nullptr);
+            else basic->GetVideoSize(&actual.cx, &actual.cy);
+            return unsigned(actual.cx) == width && unsigned(actual.cy) == height;
+        });
+    }
     int packets = 0;
     auto tick = [&] {
         auto expected = g.SendTone(packets++);

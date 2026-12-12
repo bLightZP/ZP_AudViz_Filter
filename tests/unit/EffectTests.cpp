@@ -147,7 +147,7 @@ int main() {
                 Check(p.gpuBytes <= 128ull * 1024 * 1024 && p.cpuBytes <= 16ull * 1024 * 1024,
                       "declared budgets");
         }
-        Check(PlannedCount() == 15 + pluginCount && Count() == 16 + pluginCount && At(0)->id == ZP_EFFECT_RIBBON, "15 native identities plus ribbon");
+        Check(PlannedCount() == 27 + pluginCount && Count() == 28 + pluginCount && At(0)->id == ZP_EFFECT_RIBBON, "27 native identities plus ribbon");
         for (unsigned id : {1001u, 1002u, 1003u, 1004u, 1008u, 1010u, 1011u, 1012u, 1018u, 1019u, 1020u, 1021u, 1022u, 1025u, 1027u, 1028u, 1030u, 1031u, 1052u, 1061u, 1093u})
             Check(!Find(id, true), "retired shader is absent from catalog");
         WCHAR text[32];

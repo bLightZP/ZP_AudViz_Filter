@@ -122,13 +122,15 @@ HRESULT Filter::Refresh(const prefs::Store& store, ZPSettingsResult& result) {
         auto expected = StartupOutput::Host;
         startupOutput_.compare_exchange_strong(expected, StartupOutput::Saved);
     }
+    const bool automatic = !h.disableAutoResolution;
+    const bool automaticChanged = autoResolution_.exchange(automatic) != automatic;
     appliedSettingsRevision_ = h.revision;
     result = {sizeof(result), 1, h.revision, flags, id};
     if (pendingConfigurationValid_) {
         result.flags |= ZP_SETTINGS_RECONNECT;
         return ZP_S_RECONNECT_REQUIRED;
     }
-    return flags ? S_OK : S_FALSE;
+    return flags || automaticChanged ? S_OK : S_FALSE;
 }
 STDMETHODIMP Filter::RefreshSettings(ZPSettingsResult* out) try {
     HRESULT hr = CheckOutput(out);
@@ -188,6 +190,7 @@ STDMETHODIMP Filter::ReadPageSettings(PageSettings* settings) try {
     if (FAILED(hr = Refresh(store, result)))
         return hr;
     settings->output = requestedConfiguration_;
+    settings->autoResolution = autoResolution_;
     settings->effect = effects_.Snapshot(ConfigurationSnapshot().seed);
     settings->reconnect = pendingConfigurationValid_;
     settings->revision = store.header.revision;
@@ -246,7 +249,9 @@ STDMETHODIMP Filter::ApplyPageSettings(const PageSettings& base, const PageSetti
     if (tune && effects_.Snapshot(0).serial != base.effect.serial)
         return ZP_E_EFFECT_STALE;
     ZPSettingsResult result{sizeof(result), 1};
-    HRESULT hr = CommitSettings(base.revision, static_cast<unsigned>(edits.size()), edits.data(), &result);
+    effects::DiscoverScripts();
+    HRESULT hr = prefs::Commit(base.revision, static_cast<unsigned>(edits.size()), edits.data(), result,
+                               base.autoResolution == draft.autoResolution ? nullptr : &draft.autoResolution);
     if (FAILED(hr))
         return hr;
     if (tune) {
@@ -256,6 +261,7 @@ STDMETHODIMP Filter::ApplyPageSettings(const PageSettings& base, const PageSetti
             return hr;
         queueChanged_.notify_all();
     }
+    autoResolution_ = draft.autoResolution;
     appliedSettingsRevision_ = result.revision;
     if (!limit && !rate)
         return S_OK;

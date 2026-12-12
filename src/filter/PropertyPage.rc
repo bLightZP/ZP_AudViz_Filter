@@ -24,7 +24,8 @@ BEGIN
     COMBOBOX        IDC_LIMIT, 13, 145, 125, 55, CBS_DROPDOWNLIST | WS_TABSTOP
     LTEXT           "Frame &rate (fps)", -1, 157, 132, 132, 10
     COMBOBOX        IDC_RATE, 157, 145, 132, 94, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "With a compatible player, the visualization follows the viewing area up to the selected limit.", -1, 13, 164, 276, 19
+    AUTOCHECKBOX    "&Automatically lower resolution to maintain the frame rate", IDC_AUTO_RESOLUTION, 13, 162, 276, 12, WS_TABSTOP
+    LTEXT           "Compatible players follow the viewing area up to the limit.", -1, 13, 178, 276, 11
     LTEXT           "", IDC_MESSAGE, 9, 197, 286, 22
 END
 

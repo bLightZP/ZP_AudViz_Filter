@@ -211,6 +211,7 @@ class SettingsPage final : public CUnknown, public IPropertyPage {
         const HRESULT hr = LoadControls();
         Combo(IDC_QUALITY, CB_SETCURSEL, draft_.effect.quality);
         SetDlgItemTextW(window_, IDC_RATE, rate_.data());
+        CheckDlgButton(window_, IDC_AUTO_RESOLUTION, draft_.autoResolution ? BST_CHECKED : BST_UNCHECKED);
         Combo(IDC_LIMIT, CB_SETCURSEL, draft_.output.resolutionLimit == ZP_RESOLUTION_4K ? 1 : 0);
         SetDlgItemTextW(window_, IDC_MESSAGE, message_.data());
         filling_ = false;
@@ -280,6 +281,8 @@ class SettingsPage final : public CUnknown, public IPropertyPage {
             for (unsigned i = 0; i < count_; ++i) values_[i] = FormatValue(controls_[i].defaultValue);
             filling_ = true; ShowValue(); filling_ = false;
         } else if (id == IDC_QUALITY && notification == CBN_SELCHANGE) draft_.effect.quality = Choice(id);
+        else if (id == IDC_AUTO_RESOLUTION && notification == BN_CLICKED)
+            draft_.autoResolution = IsDlgButtonChecked(window_, id) == BST_CHECKED;
         else if (id == IDC_LIMIT && notification == CBN_SELCHANGE)
             draft_.output.resolutionLimit = Choice(id) == 1 ? ZP_RESOLUTION_4K : ZP_RESOLUTION_1440P;
         else if (id == IDC_PALETTE && notification == CBN_SELCHANGE && parameter_ < count_)

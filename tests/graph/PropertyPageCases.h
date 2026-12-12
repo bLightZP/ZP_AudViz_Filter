@@ -155,6 +155,12 @@ void PropertyPageTest(Loaded& loaded) {
         return dialog;
     };
     HWND dialog = activate();
+    Check(IsDlgButtonChecked(dialog, IDC_AUTO_RESOLUTION) == BST_CHECKED, "adaptive output enabled by default");
+    auto toggleResolution = [&] {
+        SendDlgItemMessageW(dialog, IDC_AUTO_RESOLUTION, BM_CLICK, 0, 0);
+        Check(page->IsPageDirty() == S_OK && IsDlgButtonChecked(dialog, IDC_AUTO_RESOLUTION) == BST_UNCHECKED,
+              "resolution checkbox stages a change");
+    };
     auto edit = [&](int id, const wchar_t* value) {
         Check(SetDlgItemTextW(dialog, id, value) != FALSE, "edit control");
     };
@@ -173,6 +179,7 @@ void PropertyPageTest(Loaded& loaded) {
         Check(wcscmp(text, expected) == 0, "displayed frame rate");
     };
     Check(page->IsPageDirty() == S_FALSE, "initially clean");
+    toggleResolution();
     const auto initial = EffectStatus(effects.Get());
     choose(IDC_QUALITY, ZP_EFFECT_HIGH);
     edit(IDC_RATE, L"0");
@@ -185,6 +192,8 @@ void PropertyPageTest(Loaded& loaded) {
     dialog = activate();
     Check(page->IsPageDirty() == S_FALSE && Status(g.control.Get()).width == 320,
           "Cancel preserved output");
+    Check(IsDlgButtonChecked(dialog, IDC_AUTO_RESOLUTION) == BST_CHECKED, "Cancel restored automatic resolution");
+    toggleResolution();
     choose(IDC_QUALITY, ZP_EFFECT_HIGH);
     edit(IDC_VALUE, L"1.5");
     choose(IDC_LIMIT, 1);
@@ -208,6 +217,11 @@ void PropertyPageTest(Loaded& loaded) {
         auto next = loaded.Create();
         ComPtr<IZPAudVizControl> control;
         Hr(next.As(&control), "new instance settings");
+        ComPtr<zp::IPageSettings> savedPage;
+        Hr(next.As(&savedPage), "new page connection");
+        zp::PageSettings restored{};
+        Hr(savedPage->ReadPageSettings(&restored), "read new page");
+        Check(!restored.autoResolution, "automatic resolution opt-out persisted");
         const auto saved = Status(control.Get());
         Check(saved.width == ZPAudVizDefaultConfiguration().width && saved.fpsDenominator == 1001, "automatic startup defaults restored");
         auto startup = ZPAudVizDefaultConfiguration();
@@ -248,10 +262,15 @@ void PropertyPageTest(Loaded& loaded) {
     checkEditor(false);
     Hr(effects->GetParameters(ZP_EFFECT_RIBBON, &revision, values, _countof(values), &count), "palette value");
     Check(values[2].value == 1 && values[0].value == 1.5f, "palette preserves tuning");
-    choose(IDC_EFFECT, 1);
+    // The shared playback order can put Stereo Ribbon anywhere in the list.
+    const auto ribbonRow = SendDlgItemMessageW(dialog, IDC_EFFECT, CB_GETCURSEL, 0, 0);
+    Check(ribbonRow != CB_ERR &&
+          SendDlgItemMessageW(dialog, IDC_EFFECT, CB_GETITEMDATA, ribbonRow, 0) == ZP_EFFECT_RIBBON,
+          "current row identifies Stereo Ribbon");
+    choose(IDC_EFFECT, ribbonRow == 0 ? 1 : 0);
     Hr(page->Apply(), "select installed effect");
     Check(EffectStatus(effects.Get()).requestedId != ZP_EFFECT_RIBBON, "installed catalog selection");
-    choose(IDC_EFFECT, 0);
+    choose(IDC_EFFECT, static_cast<int>(ribbonRow));
     Hr(page->Apply(), "restore Ribbon settings after selecting another effect");
     {
         auto next = loaded.Create();
@@ -307,6 +326,7 @@ void PropertyPageTest(Loaded& loaded) {
     Hr(editor->CommitSettings(saved.revision,1,&change,&result), "external commit while page dirty");
     Check(page->Apply() == ZP_E_EFFECT_STALE, "property page detects independent edit");
     checkRateText(L"24");
+    Check(IsDlgButtonChecked(dialog, IDC_AUTO_RESOLUTION) == BST_UNCHECKED, "host edit preserves opt-out");
     chooseRate(L"30");
     Hr(page->Apply(),"rebase and reapply");
     Check(editor->CommitSettings(result.revision,1,&change,&result) == ZP_E_EFFECT_STALE,

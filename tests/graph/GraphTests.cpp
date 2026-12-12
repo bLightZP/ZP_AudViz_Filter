@@ -34,6 +34,7 @@
 #include "filter/PropertyPageIds.h"
 #include "render/Timeline.h"
 #include "render/OutputSize.h"
+#include "render/AdaptiveResolution.h"
 #include "transport/SampleCopy.h"
 #include "transport/AllocatorBudget.h"
 #include "SeekingFixture.h"
@@ -1192,6 +1193,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
 #include "LifecycleCases.h"
 #include "EffectCases.h"
 #include "OrientationCases.h"
+#include "AdaptiveCases.h"
 #include "MpcOrientationCases.h"
 #include "ViewportCases.h"
 #include "ProjectMCases.h"
@@ -1556,6 +1558,7 @@ int wmain(int argc, wchar_t** argv) {
             SeekingTest(loaded);
         else if (mode == L"boundaries")
             BoundaryTest(loaded);
+        else if (mode == L"adaptive-gpu" || mode == L"adaptive-cpu") AdaptiveTest(loaded, mode == L"adaptive-cpu");
         else if (mode == L"viewport" || mode == L"viewport-cpu") ViewportTest(loaded, mode == L"viewport-cpu");
         else if (mode == L"display-config")
             DisplayConfigurationTest(loaded);
@@ -1568,6 +1571,8 @@ int wmain(int argc, wchar_t** argv) {
             OutputOrientationTest(loaded, mode == L"output-orientation-cpu");
         else if (mode == L"projectm-mpc") MpcOrientationTest(loaded, 11, {}, MpcCheck::ProjectM);
         else if (mode == L"evr-viewport" || mode == L"madvr-viewport") RendererViewportTest(loaded, mode == L"evr-viewport");
+        else if (mode == L"evr-adaptive" || mode == L"madvr-adaptive") RendererViewportTest(loaded, mode == L"evr-adaptive", true);
+        else if (mode == L"mpc-adaptive") MpcOrientationTest(loaded, 11, {}, MpcCheck::Adaptive);
         else if (mode == L"mpc-viewport") MpcOrientationTest(loaded, 11, {}, MpcCheck::Viewport);
         else if (mode == L"mpc-script-viewport") MpcOrientationTest(loaded, 11, {}, MpcCheck::ScriptViewport);
         else if (mode == L"mpc-projectm-viewport") MpcOrientationTest(loaded, 11, {}, MpcCheck::ProjectMViewport);

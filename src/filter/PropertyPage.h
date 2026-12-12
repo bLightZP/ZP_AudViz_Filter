@@ -13,6 +13,7 @@ struct PageSettings {
     ZPAudVizConfiguration output{};
     effects::Request effect{};
     bool reconnect{};
+    bool autoResolution = true;
     uint64_t revision{};
     unsigned lastRemoval{};
 };

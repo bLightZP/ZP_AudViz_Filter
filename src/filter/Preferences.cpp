@@ -273,7 +273,8 @@ Startup LoadStartup() noexcept {
         return {};
     }
 }
-HRESULT Commit(uint64_t expected, unsigned count, const ZPSettingsEdit* edits, ZPSettingsResult& result) {
+HRESULT Commit(uint64_t expected, unsigned count, const ZPSettingsEdit* edits, ZPSettingsResult& result,
+               const bool* autoResolution) {
     WriterLock lock;
     if (!lock.Take())
         return ZP_E_SETTINGS_STORAGE;
@@ -305,8 +306,12 @@ HRESULT Commit(uint64_t expected, unsigned count, const ZPSettingsEdit* edits, Z
             soleEffect = e.effectId;
         }
     }
-    if (!flags)
+    // Only the property page edits this option. Host v1 commits leave it untouched.
+    const bool changeAuto = autoResolution && store.header.disableAutoResolution != !*autoResolution;
+    if (!flags && !changeAuto)
         return S_FALSE;
+    if (changeAuto)
+        store.header.disableAutoResolution = !*autoResolution;
     ++store.header.revision;
     store.header.lastRemoval = 0;
     hr = Save(store);

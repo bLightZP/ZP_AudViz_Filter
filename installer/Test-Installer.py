@@ -119,7 +119,7 @@ def main():
         subprocess.run([build / "audviz_tests.exe", dll, "property-page"], check=True, timeout=45)
     pack = DEST / "Plugins/projectM"
     assert sorted(p.name for p in (pack / "presets").iterdir()) == ["Memories of Green.milk", "Resonant Tide.milk"]
-    assert len(list(effects.glob("*.hlsl"))) == 16  # Fifteen shipped scripts plus our personal script.
+    assert len(list(effects.glob("*.hlsl"))) == 28  # Twenty-seven shipped scripts plus our personal script.
     for installed in effects.iterdir():
         if installed not in keep:
             assert installed.read_bytes() == (ROOT / "VizEffects" / installed.name).read_bytes(), installed.name

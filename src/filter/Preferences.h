@@ -13,7 +13,8 @@ inline bool ValidLimit(unsigned limit) noexcept {
 }
 struct Header {
     uint64_t revision{}, startupRevision{}, limitRevision{}, rateRevision{};
-    uint32_t lastRemoval{}, reserved{};
+    // The reserved word was zero in earlier snapshots. Keep both the layout and default-on behavior.
+    uint32_t lastRemoval{}, disableAutoResolution{};
     uint32_t startup = ZP_EFFECT_RIBBON, limit = 1440, num = 60, den = 1;
 };
 struct Entry {
@@ -32,7 +33,8 @@ struct Startup {
     effects::Tuning tuning;
 };
 Startup LoadStartup() noexcept;
-HRESULT Commit(uint64_t revision, unsigned count, const ZPSettingsEdit* edits, ZPSettingsResult& result);
+HRESULT Commit(uint64_t revision, unsigned count, const ZPSettingsEdit* edits, ZPSettingsResult& result,
+               const bool* autoResolution = nullptr);
 // Legacy cycling remembers the startup ID without broadcasting a forced switch to other graphs.
 void Remember(unsigned id, unsigned onlyIfCurrent = 0) noexcept;
 } // namespace zp::prefs

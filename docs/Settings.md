@@ -37,6 +37,8 @@ All records and edit arrays belong to the caller for the duration of the call. I
 
 Commit stores all edits and their revision in one HKCU registry value. A per-user writer lock protects the revision comparison and write across processes, sessions and architectures. Reads honor the older LastEffectId, OutputDefaultsV2/V1 and per-effect tuning values. Both architectures and the standalone property page share the same preferences. Deploy the two matching DLLs together and recreate any filters still loaded from an older version. Earlier DLLs write legacy values and cannot participate in revision checks. The legacy SelectEffect call still remembers the selected ID and can invalidate a draft. It does not broadcast a switch to other graphs. Runtime SetParameters and ResetDefaults affect only their graph.
 
+The [automatic resolution](Contract.md#automatic-resolution) preference is editable through the filter property page. A change increments the shared revision. Version 1 host edits preserve the preference, and `RefreshSettings` reads it without a new edit field or flag. The reported width and height can change while the saved resolution limit stays the same.
+
 | Commit result | Meaning and action |
 | --- | --- |
 | S_OK | Entire batch saved. Flags identify actual changes. Result effectId is the sole affected effect ID, or zero for global-only changes or multiple IDs. |

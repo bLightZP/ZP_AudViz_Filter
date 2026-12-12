@@ -85,7 +85,7 @@ bool CaptureMpcOrientation(MpcInspection* inspect, const std::filesystem::path& 
     return !ribbon || bottom[(info->biWidth - 1) * 4] > top[0] + 2;
 }
 
-enum class MpcCheck { Orientation, ProjectM, CpuSize, Viewport, ProjectMViewport, ScriptViewport };
+enum class MpcCheck { Orientation, ProjectM, CpuSize, Viewport, ProjectMViewport, ScriptViewport, Adaptive };
 void MpcOrientationTest(Loaded& loaded, unsigned mode, const std::filesystem::path& evidence,
                         MpcCheck check = MpcCheck::Orientation) {
     Check(mode == 9 || mode == 11, "renderer mode 9 or 11");
@@ -94,7 +94,7 @@ void MpcOrientationTest(Loaded& loaded, unsigned mode, const std::filesystem::pa
     OffscreenOrientationWindow window(320, 180);
     const bool cpuSize = check == MpcCheck::CpuSize;
     Graph g(loaded, false, false, false, false, cpuSize ? 1280 : 320, cpuSize ? 720 : 180);
-    const bool resize = check == MpcCheck::Viewport || check == MpcCheck::ProjectMViewport || check == MpcCheck::ScriptViewport;
+    const bool resize = check == MpcCheck::Adaptive || check == MpcCheck::Viewport || check == MpcCheck::ProjectMViewport || check == MpcCheck::ScriptViewport;
     ComPtr<IZPAudVizViewport> viewport;
     if (resize) {
         Hr(g.filter.As(&viewport), "viewport interface");
@@ -152,6 +152,23 @@ void MpcOrientationTest(Loaded& loaded, unsigned mode, const std::filesystem::pa
         Hr(g.media->Run(), "start resize playback once");
         Wait([&] { return Status(g.control.Get()).delivered >= 6; }, 8000, "playback before drag");
         Wait([&] { return EffectStatus(effects.Get()).activeId == effectId; }, 8000, "active resize effect");
+        if (check == MpcCheck::Adaptive) {
+            return AdaptiveRenderer(g, window.value, [&](unsigned width, unsigned height) {
+                long w = 0, h = 0;
+                if (FAILED(basicVideo->GetVideoSize(&w, &h)) || unsigned(w) != width || unsigned(h) != height)
+                    return false;
+                void* dib = nullptr;
+                unsigned bytes = 0;
+                Hr(inspection->GetBin("displayedImage", &dib, &bytes), "adaptive renderer image");
+                std::unique_ptr<void, decltype(&LocalFree)> owner(dib, &LocalFree);
+                auto* pixels = static_cast<BYTE*>(dib);
+                unsigned lit = 0;
+                for (size_t i = sizeof(BITMAPINFOHEADER); pixels && i + 3 < bytes; i += 4)
+                    if (std::max({pixels[i], pixels[i + 1], pixels[i + 2]}) > 32) ++lit;
+                Check(lit > 100 && EffectStatus(effects.Get()).activeId == effectId, "active image across resize");
+                return true;
+            });
+        }
         const auto active = effectId;
         int tone = 0;
         auto move = [&](int w, int h) {
